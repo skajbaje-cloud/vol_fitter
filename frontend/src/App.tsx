@@ -96,7 +96,7 @@ export function App() {
     lab: () => <LabPage names={snapped} />,
     snapshot: () => <SnapshotPage names={names!} onNamesChanged={refreshAfterRun} />,
     schedule: () => <SchedulePage names={names!} />,
-    fits: () => <FitsPage names={snapped} onOpenInPlots={openInPlots} />,
+    fits: () => <FitsPage names={snapped} onRefreshNames={loadNames} onOpenInPlots={openInPlots} />,
     analysis: () => <AnalysisPage names={snapped} onOpenInPlots={openInPlots} />,
   };
 

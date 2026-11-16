@@ -4,7 +4,7 @@ export interface MenuItem { label: string; onSelect: () => void; divider?: boole
 
 /** "Select ▾" button: each entry ticks a preset set of rows once. It keeps no value of its own,
  *  so it can never show a stale choice after the rows are ticked by hand. */
-export function SelectMenu({ items }: { items: MenuItem[] }) {
+export function SelectMenu({ items, onOpen }: { items: MenuItem[]; onOpen?: () => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -28,7 +28,7 @@ export function SelectMenu({ items }: { items: MenuItem[] }) {
 
   return (
     <div className="menu-wrap" ref={root}>
-      <button type="button" className="btn-secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="btn-secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) onOpen?.(); setOpen((o) => !o); }}>
         Select <span aria-hidden="true">▾</span>
       </button>
       {open && (
