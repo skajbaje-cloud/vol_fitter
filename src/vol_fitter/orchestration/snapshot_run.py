@@ -46,9 +46,10 @@ def run_snapshot(repo: VolFitterRepository, underlying: str, chain_ric: str | No
     expiry_filter = existing.expiry_filter if existing else "all"
 
     with LsegClient() as client:
-        universe_cache = UniverseCache(client, chain_ric, name=underlying)
+        timezone = existing.timezone if existing else None
+        universe_cache = UniverseCache(client, chain_ric, name=underlying, timezone=timezone)
         quotes, meta = SnapshotService(client, universe_cache, underlying, expiry_filter=expiry_filter,
-                                       timezone=existing.timezone if existing else None).snap()
+                                       timezone=timezone).snap()
 
     forwards = ForwardFitter().fit_all(quotes)
     priced = Black76Pricer().price_quotes(quotes, forwards)
