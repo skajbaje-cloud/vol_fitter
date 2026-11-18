@@ -63,13 +63,12 @@ class BidAskFitter:
         classes = self.classifier.classify(fit_q, v_ask, v_bid, spread.expiry_code)
 
         final, p_first, excluded = first, None, np.zeros(len(fit_q), bool)
-        is_out = classes == QuoteClass.OUTLIER.value
-        if is_out.any():
-            guard = self.classifier.guard_message(classes, spread.expiry_code)
-            if guard:
-                logger.warning(guard)
-                flags.append(guard)
-            else:
+        if (classes == QuoteClass.OUTLIER.value).any():
+            is_out, guard_msgs = self.classifier.guard(classes, spread.expiry_code)
+            for msg in guard_msgs:
+                logger.warning(msg)
+                flags.append(msg)
+            if is_out.any():
                 flags.append(f"refit without {int(is_out.sum())} outlier(s)")
                 logger.info("refitting without %d outlier(s)", int(is_out.sum()))
                 final = self._solve(model, fit_q[~is_out], first.p, (lb, ub), p_prev, model_penalty)

@@ -41,6 +41,25 @@ class FitQueriesMixin:
         df = pd.read_sql(query, self.engine)
         return df.drop_duplicates("expiry_date", keep="first").reset_index(drop=True)
 
+    def fetch_marks(self, before: datetime, lookback_days: float) -> pd.DataFrame:
+        """Every name's latest fit strictly before `before` (within lookback_days): one row per ok expiry.
+
+        Columns: name_id, group_name, snapshot_ts, T, skew, kappa_put, kappa_call, pct_inside.
+        """
+        mp, n = schema.maturity_params, schema.names
+        query = (
+            select(mp.c.name_id, n.c.group_name, mp.c.snapshot_ts, mp.c.T, mp.c.skew, mp.c.kappa_put,
+                   mp.c.kappa_call, mp.c.pct_inside)
+            .select_from(mp.join(n, n.c.name_id == mp.c.name_id))
+            .where(mp.c.snapshot_ts < before, mp.c.snapshot_ts >= before - timedelta(days=lookback_days),
+                   mp.c.fit_status == "ok")
+        )
+        df = pd.read_sql(query, self.engine)
+        if df.empty:
+            return df
+        latest = df.groupby("name_id")["snapshot_ts"].transform("max")
+        return df[df["snapshot_ts"] == latest].reset_index(drop=True)
+
     def list_unfitted_snapshots(self, name_id: int) -> list[datetime]:
         """Snapshots with forwards but no smile fit on any expiry yet, oldest first."""
         mp = schema.maturity_params

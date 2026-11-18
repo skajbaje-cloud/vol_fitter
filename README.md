@@ -26,11 +26,11 @@ quotes.
 | `vol_fitter.snapshot` | Point-in-time option chain snapshots from LSEG (universe cache, std-dev window, batching/retries). |
 | `vol_fitter.pricing` | Per-maturity forward/discount-factor (robust LAD regression on put-call parity) and Black-76 price/implied-vol/Greeks (vectorized, Jäckel-style OTM reduction for the IV solve). |
 | `vol_fitter.db` | MySQL schema (`names`, `snapshots`, `raw_quotes`, `maturity_params`, `master_params`) and a thin SQLAlchemy Core repository. |
-| `vol_fitter.orchestration` | `run_snapshot()`: snap → price → persist one underlying. Shared by the CLI and the web console. |
+| `vol_fitter.smile` | The per-expiry smile `sigma(z) = atm + skew·z + kappa_put·(z+)² + kappa_call·(z−)²`, `z = Φ⁻¹(forward call delta)`, and its input frame. |
+| `vol_fitter.bidask_fit` | Fits any vol model inside bid-ask (exponential walls, outlier classification). Model-agnostic. |
+| `vol_fitter.joint_fit` | All expiries of an underlying in one objective: bid-ask walls per expiry, a term pull between adjacent expiries, and a 2σ band around yesterday's group median (started from that median). See `docs/plans/joint_fit_plan.md`. |
+| `vol_fitter.orchestration` | `run_snapshot()`: snap → price → persist one underlying; `run_fit()`: fit a stored snapshot (`method="joint"` by default, `"independent"` available). Shared by the CLI and the web console. |
 | `vol_fitter.web` | FastAPI app: REST API under `/api` plus the built frontend, on one port. |
-
-Actual vol-surface fitting (the per-expiry delta-space smile) is a later
-phase, built on top of these.
 
 ## Scripts
 
@@ -38,6 +38,7 @@ phase, built on top of these.
 |---|---|
 | `scripts/batch_probe.py` | Finds the largest `get_data` batch that works for a chain. Run once per chain. |
 | `scripts/snap_and_price.py` | Snaps a live chain, prices it (forwards, implied vol, Greeks), persists everything to MySQL. |
+| `scripts/mask_bench.py` | Masking test bench: hides well-quoted wings, refits, and scores how well each fit method recovers them. Read-only. |
 
 ```
 python scripts/snap_and_price.py --underlying .STOXX50E

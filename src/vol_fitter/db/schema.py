@@ -113,6 +113,7 @@ maturity_params = Table(
     Column("refit", Boolean),
     Column("anchor_snapshot_ts", DateTime),    # previous fit used as anchor/warm start (NULL = none)
     Column("anchor_lambda", DOUBLE),           # lambda after any guard back-off
+    Column("fit_method", String(16)),          # joint | independent
     Column("fit_ts", DateTime),
     UniqueConstraint("name_id", "snapshot_ts", "expiry_date", name="uq_maturity_params_name_ts_expiry"),
 )

@@ -41,18 +41,25 @@ class OutlierClassifier:
                 classes[i] = QuoteClass.ISOLATED.value
         return classes
 
-    def guard_message(self, classes: np.ndarray, expiry_code: np.ndarray) -> str | None:
-        """Why excluding these outliers would be unsafe, or None if it's fine."""
+    def guard(self, classes: np.ndarray, expiry_code: np.ndarray) -> tuple[np.ndarray, list[str]]:
+        """Which flagged outliers are safe to exclude, and why the others are kept.
+
+        Too many outliers overall: keep them all. Too many in one expiry: keep that expiry's.
+        Returns (exclude mask, messages).
+        """
         is_out = classes == QuoteClass.OUTLIER.value
         n, n_out = len(classes), int(is_out.sum())
         if n_out > self.cfg.guard_total * n:
-            return f"guard_total: {n_out}/{n} quotes flagged outlier (> {self.cfg.guard_total:.0%}); kept all"
+            return np.zeros(n, bool), [f"guard_total: {n_out}/{n} quotes flagged outlier "
+                                       f"(> {self.cfg.guard_total:.0%}); kept all"]
+        exclude, msgs = is_out.copy(), []
         for code in np.unique(expiry_code):
             in_exp = expiry_code == code
             k = int((is_out & in_exp).sum())
             if k > self.cfg.guard_expiry * in_exp.sum():
-                return f"guard_expiry: {k}/{int(in_exp.sum())} quotes of one expiry flagged outlier; kept all"
-        return None
+                exclude[in_exp] = False
+                msgs.append(f"guard_expiry: {k}/{int(in_exp.sum())} quotes of one expiry flagged outlier; kept them")
+        return exclude, msgs
 
     def _positions(self, quotes: pd.DataFrame, expiry_code: np.ndarray) -> np.ndarray:
         col = self.cfg.neighbor_col

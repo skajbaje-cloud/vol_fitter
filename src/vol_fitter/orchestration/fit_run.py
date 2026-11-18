@@ -1,7 +1,11 @@
-"""Fit the per-expiry delta smile for one stored snapshot and persist it.
+"""Fit the delta smiles of one stored snapshot and persist them.
 
-Each expiry is fitted on its own with bidask_fit. The latest earlier successful
-fit of the same expiry (within ANCHOR_MAX_AGE_DAYS) is the warm start, and --
+method="joint" (default): every expiry in one objective -- bid-ask walls per expiry, a term
+pull between adjacent expiries, and a band around yesterday's group median (vol_fitter.joint_fit)
+-- started from that median. No previous-fit anchor.
+
+method="independent": each expiry fitted on its own with bidask_fit. The latest earlier
+successful fit of the same expiry (within ANCHOR_MAX_AGE_DAYS) is the warm start, and --
 when config.ANCHOR_LAMBDA > 0 -- also the parameter-space anchor.
 """
 from __future__ import annotations
@@ -15,12 +19,15 @@ import pandas as pd
 from vol_fitter import config
 from vol_fitter.bidask_fit import BidAskFitter, FitConfig, FitResult, QuoteClass
 from vol_fitter.db.repository import VolFitterRepository
+from vol_fitter.joint_fit import GroupReference, JointFitter, expiries_by_T, start_params
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.orchestration.models import ExpiryFitSummary, FitRunResult
 from vol_fitter.orchestration.snapshot_run import UnregisteredNameError
 from vol_fitter.smile import DeltaSmileModel, FitFrameBuilder, SmileParams
 
 logger = get_logger(__name__)
+
+METHODS = ("joint", "independent")
 
 
 def default_fit_config(lam_a: float = config.ANCHOR_LAMBDA) -> FitConfig:
@@ -34,7 +41,11 @@ def run_fit(
     anchor: bool = True,
     cfg: FitConfig | None = None,
     model: DeltaSmileModel | None = None,
+    method: str = config.FIT_METHOD,
 ) -> FitRunResult:
+    """anchor only applies to method="independent"."""
+    if method not in METHODS:
+        raise ValueError(f"unknown fit method '{method}'")
     t0 = time.time()
     rec = repo.get_name(underlying)
     if rec is None:
@@ -50,22 +61,19 @@ def run_fit(
 
     frame = FitFrameBuilder().build(repo.fetch_quotes(rec.name_id, snapshot_ts),
                                     repo.fetch_maturity_params(rec.name_id, snapshot_ts))
-    prev = repo.fetch_previous_fits(rec.name_id, snapshot_ts, config.ANCHOR_MAX_AGE_DAYS) if anchor else pd.DataFrame()
-    prev_by_expiry = {r.expiry_date: r for r in prev.itertuples()} if len(prev) else {}
+    if frame.empty:
+        fits = []
+    elif method == "joint":
+        fits = fit_joint(frame, model, fitter, group_reference(repo, rec.group_name, snapshot_ts))
+    else:
+        fits = fit_independent(frame, model, fitter, _previous_fits(repo, rec.name_id, snapshot_ts) if anchor else {})
 
     fit_ts = datetime.now().replace(microsecond=0)
     mat_rows, quote_frames, summaries = [], [], []
-    for expiry, grp in frame.groupby("expiry", sort=True):
-        grp = grp.reset_index(drop=True)
-        prev_row = prev_by_expiry.get(expiry)
-        p_prev = None if prev_row is None else np.array([getattr(prev_row, n) for n in SmileParams.NAMES], float)
-        p0 = p_prev if p_prev is not None else model.initial_guess(grp)
-        res = fitter.fit(model, grp, p0, model.bounds(), p_prev=p_prev, model_penalty=model.positivity_penalty)
-
-        anchor_ts = None if prev_row is None else pd.Timestamp(prev_row.snapshot_ts).to_pydatetime()
+    for expiry, grp, res, anchor_ts in fits:
         summary = _summary(expiry, res, anchor_ts)
         summaries.append(summary)
-        mat_rows.append(_maturity_row(rec.name_id, snapshot_ts, expiry, grp, res, summary, model, fit_ts))
+        mat_rows.append(_maturity_row(rec.name_id, snapshot_ts, expiry, grp, res, summary, model, fit_ts, method))
         quote_frames.append(_quote_rows(rec.name_id, snapshot_ts, grp, res))
         logger.info("%s %s: %s, %.0f%% inside of %d, p=%s%s", underlying, expiry, res.status.value,
                     100 * res.pct_inside, res.n_quotes, np.round(res.p, 4),
@@ -76,6 +84,42 @@ def run_fit(
         repo.upsert_fit_quotes(pd.concat(quote_frames, ignore_index=True))
     return FitRunResult(name=underlying, snapshot_ts=snapshot_ts, expiries=summaries,
                         n_quotes=len(frame), duration_sec=time.time() - t0)
+
+
+def fit_joint(frame: pd.DataFrame, model: DeltaSmileModel, fitter: BidAskFitter, ref: GroupReference,
+              joint_fitter: JointFitter | None = None) -> list[tuple]:
+    """[(expiry, its quotes, FitResult, None)] sorted by T, from one joint objective."""
+    expiries, T = expiries_by_T(frame)
+    P0 = start_params(model, frame, expiries, T, ref)
+    median, sd = ref.at(T)
+    jf = joint_fitter or JointFitter(fitter)
+    return [(f.expiry, f.quotes, f.result, None) for f in jf.fit(model, frame, P0, median, sd)]
+
+
+def fit_independent(frame: pd.DataFrame, model: DeltaSmileModel, fitter: BidAskFitter,
+                    prev_by_expiry: dict) -> list[tuple]:
+    """[(expiry, its quotes, FitResult, anchor snapshot_ts or None)], each expiry on its own."""
+    out = []
+    for expiry, grp in frame.groupby("expiry", sort=True):
+        grp = grp.reset_index(drop=True)
+        prev_row = prev_by_expiry.get(expiry)
+        p_prev = None if prev_row is None else np.array([getattr(prev_row, n) for n in SmileParams.NAMES], float)
+        p0 = p_prev if p_prev is not None else model.initial_guess(grp)
+        res = fitter.fit(model, grp, p0, model.bounds(), p_prev=p_prev, model_penalty=model.positivity_penalty)
+        anchor_ts = None if prev_row is None else pd.Timestamp(prev_row.snapshot_ts).to_pydatetime()
+        out.append((expiry, grp, res, anchor_ts))
+    return out
+
+
+def group_reference(repo: VolFitterRepository, group: str | None, snapshot_ts: datetime) -> GroupReference:
+    """Yesterday's marks: every name's latest fit before the snapshot's day."""
+    day = pd.Timestamp(snapshot_ts).normalize().to_pydatetime()
+    return GroupReference(repo.fetch_marks(day, config.GROUP_LOOKBACK_DAYS), group)
+
+
+def _previous_fits(repo: VolFitterRepository, name_id: int, snapshot_ts: datetime) -> dict:
+    prev = repo.fetch_previous_fits(name_id, snapshot_ts, config.ANCHOR_MAX_AGE_DAYS)
+    return {r.expiry_date: r for r in prev.itertuples()} if len(prev) else {}
 
 
 def run_unfitted(repo: VolFitterRepository, underlying: str, anchor: bool = True) -> list[FitRunResult]:
@@ -112,7 +156,8 @@ def _summary(expiry, res: FitResult, anchor_ts) -> ExpiryFitSummary:
     )
 
 
-def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFitSummary, model, fit_ts) -> dict:
+def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFitSummary, model, fit_ts,
+                  method: str) -> dict:
     two = grp["bid_iv"].notna() & grp["ask_iv"].notna() & ~res.quotes["excluded"]
     mid = 0.5 * (grp["bid_iv"] + grp["ask_iv"])
     rmse = float(np.sqrt(np.mean((res.quotes.loc[two, "model_iv"] - mid[two]) ** 2))) if two.any() else None
@@ -125,7 +170,7 @@ def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFi
         "fit_objective": res.objective, "n_fit_quotes": res.n_quotes, "pct_inside": res.pct_inside,
         "n_outliers": s.n_outliers, "refit": res.p_first is not None,
         "anchor_snapshot_ts": s.anchor_snapshot_ts, "anchor_lambda": res.anchor_lambda,
-        "fit_ts": fit_ts,
+        "fit_method": method, "fit_ts": fit_ts,
     }
 
 

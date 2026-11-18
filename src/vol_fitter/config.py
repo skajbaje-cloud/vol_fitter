@@ -84,6 +84,28 @@ ANCHOR_LAMBDA = 0.0
 ANCHOR_SCALE = (0.01, 0.01, 0.01, 0.01)  # per-parameter "1 unit of move", same order as SMILE_LOWER
 ANCHOR_MAX_AGE_DAYS = 5
 
+# ---- joint fit: one objective over all expiries of an underlying (docs/plans/joint_fit_plan.md) ----
+#   sum over expiries of (bid-ask walls + floor + positivity)
+#   + term pull between adjacent expiries:  lam_T[k] * (p[e+1,k] - p[e,k])^2 / (scale[k]^2 * ln(T[e+1]/T[e]))
+#   + group band per expiry:               lam_G[k] * max(|p[e,k] - median_k| - n_sigma * sd_k, 0)^2 / scale[k]^2
+# Order of every 4-tuple: sigma_atm, skew, kappa_put, kappa_call.
+FIT_METHOD = "joint"                            # "joint" | "independent"
+JOINT_SCALE = (0.01, 0.01, 0.01, 0.01)          # "one unit of move" per parameter (1 vol point)
+JOINT_LAM_TERM = (1e-4, 1e-3, 1e-3, 1e-3)       # atm deliberately weak
+JOINT_MIN_DLNT = 0.01                           # floor on ln(T2/T1) between adjacent expiries
+
+# Group reference = yesterday's marks of the name's group: per T bucket (years), over names
+# (one value per name: its median in the bucket), the median and robust sd (1.4826 * MAD).
+#  - start: every expiry starts at the median (sigma_atm from its own near-the-money quotes);
+#  - band:  no cost within GROUP_BAND_NSIGMA sd of the median, quadratic beyond. Catches wings the
+#           quotes leave to noise (e.g. a few tight near-ATM mids extrapolated into the wing).
+GROUP_LOOKBACK_DAYS = 5                         # "yesterday" = each name's latest fit before the snapshot's day
+GROUP_MIN_NAMES = 4                             # fewer names in a bucket -> all groups
+GROUP_MIN_INSIDE = 0.8                          # only marks from fits with at least this share inside
+GROUP_T_EDGES = (0.0, 1 / 12, 0.25, 0.5, 1.0, 100.0)
+GROUP_BAND_NSIGMA = 2.0
+GROUP_BAND_LAMBDA = (0.0, 0.0, 1e-3, 1e-3)      # kappas only; set skew > 0 to band it too. 1e-3..1e-1 all fix 2202.HK; weakest kept
+
 IV_SOLVER_MIN_TOTAL_STDEV = 1e-7      # bisection bracket lower bound on sigma*sqrt(T)
 IV_SOLVER_MAX_TOTAL_STDEV = 10.0       # bisection bracket upper bound on sigma*sqrt(T), expanded if needed
 IV_SOLVER_BISECTION_ITERS = 40
