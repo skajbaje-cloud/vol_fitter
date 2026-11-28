@@ -13,7 +13,7 @@ from vol_fitter.web.deps import get_fit_queue, get_repo, require_name
 from vol_fitter.web.job_out import job_out
 from vol_fitter.web.jobs import JobQueue
 from vol_fitter.web.schemas import JobOut
-from vol_fitter.web.schemas_fits import ExpiryFitOut, FitCoverageOut, FitRunRequest
+from vol_fitter.web.schemas_fits import ExpiryFitOut, FitCoverageOut, FitRunRequest, ParamHistoryOut
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/fits", tags=["fits"])
@@ -48,6 +48,16 @@ def run_fits(req: FitRunRequest, repo: VolFitterRepository = Depends(get_repo),
 def coverage(repo: VolFitterRepository = Depends(get_repo)) -> list[FitCoverageOut]:
     """Every stored snapshot with how many of its expiries are fitted, and how well."""
     return [FitCoverageOut(**r) for r in _records(repo.fit_coverage(), FitCoverageOut.model_fields)]
+
+
+# Declared before "/{name}/{snapshot_ts}", which would otherwise claim "/history/<name>".
+@router.get("/history/{name}", response_model=list[ParamHistoryOut])
+def param_history(name: str, start: datetime | None = None, end: datetime | None = None,
+                  repo: VolFitterRepository = Depends(get_repo)) -> list[ParamHistoryOut]:
+    """Every expiry of every snapshot in [start, end] (both optional), oldest first: for params over time."""
+    record = require_name(repo, name)
+    df = repo.fetch_param_history(record.name_id, start, end)
+    return [ParamHistoryOut(**r) for r in _records(df, ParamHistoryOut.model_fields)]
 
 
 @router.get("/{name}/{snapshot_ts}", response_model=list[ExpiryFitOut])

@@ -1,7 +1,8 @@
-export type XMode = "delta" | "strike" | "moneyness";
-export type YMode = "levels" | "diff";
+export type XMode = "delta" | "z" | "strike" | "moneyness";
+/** How the lower Plots panel compares each series with the baseline. */
+export type Compare = "diff" | "ratio";
 export type SeriesType = "bidask" | "mid" | "fitted";
-export type Route = "plots" | "grid" | "lab" | "snapshot" | "schedule" | "fits" | "analysis";
+export type Route = "plots" | "lab" | "underlyings" | "logs";
 
 export type ExpiryFilter = "all" | "monthly";
 
@@ -248,4 +249,20 @@ export interface SplineExpiry {
     z_bid: (number | null)[]; iv_bid: (number | null)[]; z_ask: (number | null)[]; iv_ask: (number | null)[];
     bid_active: boolean[]; ask_active: boolean[]; bid_slack: number[]; ask_slack: number[];
   };
+}
+
+/** One expiry of one snapshot over time: forward, discounting and smile params (null until fitted). */
+export interface ParamHistoryRow {
+  snapshot_ts: string;
+  expiry_date: string;
+  T: number | null;
+  forward: number | null;
+  discount_factor: number | null;
+  fit_status: string | null;
+  smile_quality_flag: string | null;
+  pct_inside: number | null;
+  sigma_atm: number | null;
+  skew: number | null;
+  kappa_put: number | null;
+  kappa_call: number | null;
 }

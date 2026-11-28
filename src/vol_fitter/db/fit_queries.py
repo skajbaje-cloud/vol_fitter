@@ -60,6 +60,20 @@ class FitQueriesMixin:
         latest = df.groupby("name_id")["snapshot_ts"].transform("max")
         return df[df["snapshot_ts"] == latest].reset_index(drop=True)
 
+    def fetch_param_history(self, name_id: int, start: datetime | None = None,
+                            end: datetime | None = None) -> pd.DataFrame:
+        """Forward, discount factor and smile params of every expiry of every snapshot in [start, end]."""
+        mp = schema.maturity_params
+        query = select(
+            mp.c.snapshot_ts, mp.c.expiry_date, mp.c.T, mp.c.forward, mp.c.discount_factor, mp.c.fit_status,
+            mp.c.smile_quality_flag, mp.c.pct_inside, mp.c.sigma_atm, mp.c.skew, mp.c.kappa_put, mp.c.kappa_call,
+        ).where(mp.c.name_id == name_id)
+        if start is not None:
+            query = query.where(mp.c.snapshot_ts >= start)
+        if end is not None:
+            query = query.where(mp.c.snapshot_ts <= end)
+        return pd.read_sql(query.order_by(mp.c.snapshot_ts, mp.c.expiry_date), self.engine)
+
     def list_unfitted_snapshots(self, name_id: int) -> list[datetime]:
         """Snapshots with forwards but no smile fit on any expiry yet, oldest first."""
         mp = schema.maturity_params
@@ -87,6 +101,7 @@ class FitQueriesMixin:
                 func.max(mp.c.fit_ts).label("last_fit_ts"),
             )
             .select_from(mp.join(n, n.c.name_id == mp.c.name_id))
+            .where(n.c.deleted_ts.is_(None))
             .group_by(n.c.name, mp.c.snapshot_ts)
             .order_by(n.c.name, mp.c.snapshot_ts.desc())
         )

@@ -11,9 +11,11 @@ import calendar
 from datetime import date, timedelta
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 from vol_fitter.logging_setup import get_logger
+from vol_fitter.pricing.business_time import calendar_code, trading_sessions
 
 logger = get_logger(__name__)
 
@@ -44,6 +46,17 @@ def nth_last_business_day(year: int, month: int, n: int) -> date:
         d -= timedelta(days=1)
 
 
+def nth_last_session(year: int, month: int, n: int, timezone: str) -> date:
+    """The n-th last trading session of the month on the market's holiday calendar (n=1 is the last)."""
+    sessions = trading_sessions(calendar_code(timezone))
+    month_start = np.datetime64(f"{year:04d}-{month:02d}", "M")
+    lo, hi = month_start.astype("datetime64[D]"), (month_start + np.timedelta64(1, "M")).astype("datetime64[D]")
+    in_month = sessions[(sessions >= lo) & (sessions < hi)]
+    if len(in_month) < n:
+        return nth_last_business_day(year, month, n)   # outside the calendar's range
+    return pd.Timestamp(in_month[-n]).date()
+
+
 def third_friday(year: int, month: int) -> date:
     return nth_weekday(year, month, FRI, 3)
 
@@ -54,7 +67,7 @@ DEFAULT_RULE: tuple[str, MonthlyRule] = ("3rd Friday", third_friday)
 MARKET_RULES: dict[str, tuple[str, MonthlyRule]] = {
     "Asia/Tokyo": ("2nd Friday (SQ)", lambda y, m: nth_weekday(y, m, FRI, 2)),
     "Asia/Seoul": ("2nd Thursday", lambda y, m: nth_weekday(y, m, THU, 2)),
-    "Asia/Hong_Kong": ("2nd-last business day", lambda y, m: nth_last_business_day(y, m, 2)),
+    "Asia/Hong_Kong": ("2nd-last business day", lambda y, m: nth_last_session(y, m, 2, "Asia/Hong_Kong")),
     "Asia/Taipei": ("3rd Wednesday", lambda y, m: nth_weekday(y, m, WED, 3)),
     "Australia/Sydney": ("3rd Thursday", lambda y, m: nth_weekday(y, m, THU, 3)),
     "Asia/Kolkata": ("last Tuesday", lambda y, m: last_weekday(y, m, TUE)),

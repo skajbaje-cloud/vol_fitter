@@ -8,6 +8,7 @@ dependencies = [
     "pandas",
     "numpy",
     "scipy",
+    "exchange_calendars",
     "matplotlib",
     "sqlalchemy",
     "pymysql",

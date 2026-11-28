@@ -14,6 +14,7 @@ import pandas as pd
 
 from vol_fitter import config
 from vol_fitter.logging_setup import get_logger
+from vol_fitter.pricing.business_time import market_today, year_fraction
 from vol_fitter.snapshot.lseg_client import LsegClient
 
 logger = get_logger(__name__)
@@ -30,6 +31,7 @@ class UniverseCache:
         cache_dir: Path = config.UNIVERSE_CACHE_DIR,
         max_age_days: int = config.UNIVERSE_MAX_AGE_DAYS,
         max_snap: int = config.MAX_SNAP,
+        timezone: str | None = None,       # exchange zone: picks the holiday calendar for T
     ):
         self.client = client
         self.chain_ric = chain_ric
@@ -37,6 +39,7 @@ class UniverseCache:
         self.cache_dir = cache_dir
         self.max_age = pd.Timedelta(days=max_age_days)
         self.max_snap = max_snap
+        self.timezone = timezone
         # Keyed by name and chain, so switching a name to a different chain never reuses the old universe.
         self._safe_name = re.sub(r"[^A-Za-z0-9]+", "", f"{name}_{chain_ric}") or "universe"
 
@@ -50,9 +53,9 @@ class UniverseCache:
 
         universe["EXPIR_DATE"] = pd.to_datetime(universe["EXPIR_DATE"])
         universe["is_call"] = universe["PUTCALLIND"].astype(str).str.upper().str.startswith("C")
-        today = pd.Timestamp.today().normalize()
-        universe = universe[universe["EXPIR_DATE"] >= today].copy()
-        universe["T"] = (universe["EXPIR_DATE"] - today).dt.days.clip(lower=1) / 365.0
+        today = market_today(self.timezone)
+        universe = universe[universe["EXPIR_DATE"] >= pd.Timestamp(today)].copy()
+        universe["T"] = year_fraction(today, universe["EXPIR_DATE"], self.timezone)
         return universe
 
     def _latest_file(self) -> tuple[Path | None, pd.Timestamp | None]:
