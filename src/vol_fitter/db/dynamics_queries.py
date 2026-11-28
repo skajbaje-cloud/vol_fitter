@@ -12,7 +12,7 @@ from vol_fitter.db import schema
 class DynamicsQueriesMixin:
     """Needs self.engine and self._upsert_df from VolFitterRepository."""
 
-    def fetch_fit_panel(self, since: datetime | None = None) -> pd.DataFrame:
+    def fetch_fit_panel(self, since: datetime | None = None, until: datetime | None = None) -> pd.DataFrame:
         """Every expiry of every snapshot of every live name, with its group, forward and fit: the estimator's input."""
         mp, n = schema.maturity_params, schema.names
         query = (
@@ -23,6 +23,8 @@ class DynamicsQueriesMixin:
         )
         if since is not None:
             query = query.where(mp.c.snapshot_ts >= since)
+        if until is not None:
+            query = query.where(mp.c.snapshot_ts <= until)
         return pd.read_sql(query, self.engine)
 
     def insert_dynamics(self, rows: pd.DataFrame) -> int:

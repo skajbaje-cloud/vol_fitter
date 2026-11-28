@@ -274,9 +274,9 @@ export interface ParamHistoryRow {
 }
 
 /** Current smile-dynamics mark of one name group ("ALL" = pooled fallback). A pruned coefficient is 0, its se null. */
-export interface DynamicsMark {
+/** One group's dynamics coefficients, from a trial run (not stored) or saved. A pruned coefficient is 0 with se null. */
+export interface DynamicsRow {
   group_name: string;
-  created_ts: string;
   lam_a: number; lam_a_se: number | null;
   del_a: number; del_a_se: number | null;
   lam_s: number; lam_s_se: number | null;
@@ -289,4 +289,10 @@ export interface DynamicsMark {
   /** sigmoid width of the fits the mark was estimated on */
   smile_w: number | null;
   p_max: number | null;
+  n_clusters?: number | null;
+}
+
+/** A saved row: the newest per group is its current mark. */
+export interface DynamicsMark extends DynamicsRow {
+  created_ts: string;
 }

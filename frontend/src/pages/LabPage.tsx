@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { api, nearestExpiry } from "../api";
 import { CurvatureStudy } from "../components/CurvatureStudy";
+import { DynamicsStudy } from "../components/DynamicsStudy";
 import { ForwardPanel } from "../components/ForwardPanel";
 import { LabCharts } from "../components/LabCharts";
 import { NameSnapshotFields, useNameSnapshot } from "../components/NameSnapshotPicker";
@@ -12,7 +13,7 @@ import { StepSelect } from "../components/StepSelect";
 import { type LabAxis, type ZParams, evaluate, fittedParams, guessParams, labW } from "../lib/zquad";
 import type { NameOut, SeriesSpec, SmileOut } from "../types";
 
-type View = "smile" | "curvature" | "params" | "time" | "fwd" | "pred";
+type View = "smile" | "curvature" | "params" | "time" | "fwd" | "pred" | "dyn";
 const VIEWS = [
   { value: "smile" as const, label: "Smile" },
   { value: "curvature" as const, label: "Curvature" },
@@ -20,6 +21,7 @@ const VIEWS = [
   { value: "time" as const, label: "Params vs time" },
   { value: "fwd" as const, label: "Params vs fwd" },
   { value: "pred" as const, label: "Predicted moves" },
+  { value: "dyn" as const, label: "Dynamics" },
 ];
 
 interface Props {
@@ -28,7 +30,7 @@ interface Props {
   onOpenInPlots: (spec: Omit<SeriesSpec, "id" | "baseline">) => void;
 }
 
-/** Six ways to look at the model; nothing here is stored. Each view keeps its state once opened. */
+/** Seven ways to look at the model. Only the Dynamics view stores anything (a coefficient mark, on Save). Each view keeps its state once opened. */
 export function LabPage({ names, active, onOpenInPlots }: Props) {
   const [view, setView] = useState<View>("smile");
   const [opened, setOpened] = useState<Set<View>>(new Set(["smile"]));
@@ -50,6 +52,9 @@ export function LabPage({ names, active, onOpenInPlots }: Props) {
           <ParamHistory mode={m} names={names} viewSwitch={viewSwitch} active={active && view === m} />
         </div>
       ))}
+      {opened.has("dyn") && (
+        <div hidden={view !== "dyn"}><DynamicsStudy names={names} viewSwitch={viewSwitch} active={active && view === "dyn"} /></div>
+      )}
     </>
   );
 }

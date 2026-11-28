@@ -14,11 +14,11 @@ from vol_fitter.logging_setup import get_logger
 logger = get_logger(__name__)
 
 
-def run_dynamics_estimate(repo: VolFitterRepository, since: datetime | None = None,
+def run_dynamics_estimate(repo: VolFitterRepository, since: datetime | None = None, until: datetime | None = None,
                           smile_w: float = config.SMILE_SIGMOID_W, p_max: float = 0.01,
                           write: bool = True) -> list[GroupEstimate]:
     """Only fits made with sigmoid width smile_w count (NULL = 0), so the kappas mean the same thing throughout."""
-    panel = repo.fetch_fit_panel(since)
+    panel = repo.fetch_fit_panel(since, until)
     w = panel["smile_w"].fillna(0.0).to_numpy(dtype=float)
     panel.loc[~np.isclose(w, smile_w), "fit_status"] = "other_w"
     estimates = estimate_all(build_changes(panel), p_max=p_max)

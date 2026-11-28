@@ -112,6 +112,22 @@ def test_dynamics_endpoint_lists_current_marks(client, repo):
     assert marks["WEBGRP"]["lam_a"] == pytest.approx(1.7) and marks["WEBGRP"]["nu_p_se"] is None
 
 
+def test_dynamics_trial_estimate_and_save(client):
+    # The test database has too few snapshots for an estimate: an empty trial, not an error.
+    r = client.post("/api/dynamics/estimate", json={"start": "2027-01-01T00:00:00", "end": "2027-03-01T23:59:59"})
+    assert r.status_code == 200 and r.json() == []
+    assert client.post("/api/dynamics/estimate", json={"start": "2027-03-01T00:00:00", "end": "2027-01-01T00:00:00"}).status_code == 422
+    row = {"group_name": "WEBSAVE", "lam_a": 1.9, "lam_a_se": 0.05, "del_a": 0.0, "del_a_se": None, "lam_s": 0.6,
+           "lam_s_se": 0.04, "nu_c": 0.01, "nu_c_se": 0.001, "nu_p": -0.01, "nu_p_se": 0.001, "n_changes": 500,
+           "n_names": 7, "n_clusters": 40, "window_start": "2027-01-04T10:00:00", "window_end": "2027-02-01T16:00:00",
+           "smile_w": 0.7, "p_max": 0.01}
+    saved = {m["group_name"]: m for m in client.post("/api/dynamics/save", json={"rows": [row]}).json()}
+    assert saved["WEBSAVE"]["lam_a"] == pytest.approx(1.9) and saved["WEBSAVE"]["del_a_se"] is None
+    assert saved["WEBSAVE"]["window_end"] == "2027-02-01T16:00:00" and saved["WEBSAVE"]["n_clusters"] == 40
+    assert client.post("/api/dynamics/save", json={"rows": [row, row]}).status_code == 422
+    assert client.post("/api/dynamics/save", json={"rows": []}).status_code == 422
+
+
 def test_unknown_name_and_missing_smile_are_404(client):
     assert client.get("/api/names/NOPE/snapshots").status_code == 404
     r = client.get("/api/smile", params={"name": "WEB.A", "snapshot_ts": NEW_TS.isoformat(), "expiry": "2030-01-01"})

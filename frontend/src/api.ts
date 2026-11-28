@@ -1,5 +1,5 @@
 import type {
-  DynamicsMark, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
+  DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   SmileOut, SplineExpiry,
 } from "./types";
 
@@ -70,8 +70,12 @@ export const api = {
     if (end) q.set("end", end);
     return request<ParamHistoryRow[]>(`api/fits/history/${enc(name)}?${q}`);
   },
-  /** Current dynamics marks, one per name group (read-only; estimated by scripts/estimate_dynamics.py). */
+  /** Current dynamics marks, one per name group. */
   dynamics: () => request<DynamicsMark[]>("api/dynamics"),
+  /** Trial estimate over [start, end] (naive ISO; omitted = open); nothing is stored. ~20 s on all history. */
+  estimateDynamics: (body: { start?: string; end?: string; p_max: number }) => post<DynamicsRow[]>("api/dynamics/estimate", body),
+  /** Store these trial rows as their groups' current marks; returns the marks after saving. */
+  saveDynamics: (rows: DynamicsRow[]) => post<DynamicsMark[]>("api/dynamics/save", { rows }),
   logs: () => request<string[]>("api/logs"),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
