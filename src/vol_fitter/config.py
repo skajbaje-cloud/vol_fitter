@@ -72,11 +72,17 @@ FORWARD_MONEYNESS_BAND: float | None = 0.05
 
 # ---- smile model (per-expiry, delta space) ----
 # sigma(z) = atm + skew*z + kappa_put*(z+)^2 + kappa_call*(z-)^2,  z = Phi^-1(forward call delta)
-# kappa = vol added above the skew line at z = +/-1 (about the 16-delta put / call).
+# (with the sigmoid join below: + 2*(kappa_put - kappa_call)*w^2*H(z/w) in place of the kinked wings)
+# kappa = far-wing half-convexity on each side; convexity at the money is kappa_put + kappa_call.
 #                    sigma_atm  skew  kappa_put  kappa_call
 SMILE_LOWER = (0.01, -1.0, -0.5, -0.5)
 SMILE_UPPER = (3.00, 1.0, 1.0, 1.0)
 SMILE_VOL_FLOOR = 0.01                 # model vol kept above this across the whole delta range
+# Width of the smooth join between the call and put wings at z = 0 (see smile/delta_smile.py):
+# convexity 2*kappa_call + 2*(kappa_put - kappa_call)*Phi(z/w). One global constant, never fitted,
+# stored with every fit as maturity_params.smile_w. 0 = the kinked model used before 2026-11-28.
+# 0.7 from the 2026-11-14 width study (one week of data); re-run that study before changing it.
+SMILE_SIGMOID_W = 0.7
 
 # ---- bid-ask fit: previous-fit anchor (parameter space) ----
 # 0 disables anchoring. Placeholders until calibrated from day-to-day parameter moves.

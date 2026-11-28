@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from vol_fitter import config
 from vol_fitter.db.models import NameRecord, SnapshotRecord
 from vol_fitter.orchestration.models import ExpiryFitSummary, FitRunResult, SnapshotRunResult
 from vol_fitter.snapshot.models import ChainCandidate, ChainCheck, NameLookupResult
@@ -98,6 +99,17 @@ def test_smile_returns_quotes_and_params_with_nulls(client):
     # forward call-equivalent delta: put -0.5/0.99 -> 1 - 0.505; call 0.5/0.99
     assert body["quotes"]["fwd_delta"] == [pytest.approx(1 - 0.5 / 0.99), pytest.approx(0.5 / 0.99)]
     assert body["h_min"] == pytest.approx(0.0025) and body["params"]["fit_status"] is None
+    # today's sigmoid width for drawing; this expiry has no fit, so no stored width
+    assert body["model_w"] == pytest.approx(config.SMILE_SIGMOID_W) and body["params"]["smile_w"] is None
+
+
+def test_dynamics_endpoint_lists_current_marks(client, repo):
+    created = datetime(2027, 2, 3, 9, 0)
+    repo.insert_dynamics(pd.DataFrame([{"group_name": "WEBGRP", "created_ts": created, "lam_a": 1.7, "lam_a_se": 0.06,
+                                        "del_a": 0.06, "del_a_se": 0.01, "lam_s": 0.7, "lam_s_se": 0.03, "nu_c": 0.009,
+                                        "nu_c_se": 0.001, "nu_p": 0.0, "nu_p_se": None, "smile_w": 0.7, "p_max": 0.01}]))
+    marks = {m["group_name"]: m for m in client.get("/api/dynamics").json()}
+    assert marks["WEBGRP"]["lam_a"] == pytest.approx(1.7) and marks["WEBGRP"]["nu_p_se"] is None
 
 
 def test_unknown_name_and_missing_smile_are_404(client):

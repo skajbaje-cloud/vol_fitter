@@ -72,6 +72,8 @@ export interface MaturityParams {
   skew: number | null;
   kappa_call: number | null;
   kappa_put: number | null;
+  /** sigmoid width the fit was made with; null = before the sigmoid (kinked model) */
+  smile_w: number | null;
   smile_fit_rmse: number | null;
   smile_quality_flag: string | null;
   fit_status: string | null;
@@ -90,6 +92,8 @@ export interface SmileOut {
   spot: number | null;
   /** bid-ask fitter's half-spread floor; "inside" checks use it like the fitter does */
   h_min: number;
+  /** today's global sigmoid width (config.SMILE_SIGMOID_W), for drawing an expiry not fitted yet */
+  model_w: number;
   params: MaturityParams;
   quotes: {
     strike: number[];
@@ -177,7 +181,7 @@ export interface SchedulerStatus {
   recent_runs: ScheduleRun[];
 }
 
-export type FitMode = "latest" | "unfitted" | "snapshot";
+export type FitMode = "latest" | "unfitted" | "all" | "snapshot";
 
 /** One snapshot of one name: how many expiries are fitted and how well. */
 export interface FitCoverage {
@@ -206,6 +210,7 @@ export interface ExpiryFit {
   skew: number | null;
   kappa_put: number | null;
   kappa_call: number | null;
+  smile_w: number | null;
   refit: boolean | null;
   anchor_snapshot_ts: string | null;
   fit_ts: string | null;
@@ -239,7 +244,7 @@ export interface SplineExpiry {
   s2_atm: number | null;
   put_peak: WingPeak;
   call_peak: WingPeak;
-  model: { sigma_atm: number; skew: number; kappa_put: number; kappa_call: number } | null;
+  model: { sigma_atm: number; skew: number; kappa_put: number; kappa_call: number; smile_w: number } | null;
   grid_z: number[];
   s: number[];
   s1: number[];
@@ -265,4 +270,23 @@ export interface ParamHistoryRow {
   skew: number | null;
   kappa_put: number | null;
   kappa_call: number | null;
+  smile_w: number | null;
+}
+
+/** Current smile-dynamics mark of one name group ("ALL" = pooled fallback). A pruned coefficient is 0, its se null. */
+export interface DynamicsMark {
+  group_name: string;
+  created_ts: string;
+  lam_a: number; lam_a_se: number | null;
+  del_a: number; del_a_se: number | null;
+  lam_s: number; lam_s_se: number | null;
+  nu_c: number; nu_c_se: number | null;
+  nu_p: number; nu_p_se: number | null;
+  n_changes: number | null;
+  n_names: number | null;
+  window_start: string | null;
+  window_end: string | null;
+  /** sigmoid width of the fits the mark was estimated on */
+  smile_w: number | null;
+  p_max: number | null;
 }

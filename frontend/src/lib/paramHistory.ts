@@ -1,13 +1,16 @@
-/** Smile params across snapshots: time windows, per-expiry series and the param-vs-forward regression. */
-import type { ParamHistoryRow } from "../types";
+/** Smile params across snapshots: time windows, per-expiry series, the param-vs-forward regression,
+ *  and actual-vs-predicted changes under the smile-dynamics model. */
+import type { DynamicsMark, ParamHistoryRow } from "../types";
+import { predictParams } from "./dynamics";
+import type { ZParams } from "./zquad";
 
 export type HistKey = "sigma_atm" | "skew" | "kappa_put" | "kappa_call";
 /** σ atm is shown in vol points; skew and the kurtosis params stay in the model's own units (no rescaling). */
 export const HIST_PARAMS: { key: HistKey; label: string; unit: string; scale: number; tick: string; hover: string }[] = [
   { key: "sigma_atm", label: "σ atm", unit: "vol pts", scale: 100, tick: ".2f", hover: ".3f" },
   { key: "skew", label: "skew", unit: "per unit z", scale: 1, tick: ".3~f", hover: ".4f" },
-  { key: "kappa_put", label: "κ put", unit: "extra vol at z = +1", scale: 1, tick: ".3~f", hover: ".4f" },
-  { key: "kappa_call", label: "κ call", unit: "extra vol at z = −1", scale: 1, tick: ".3~f", hover: ".4f" },
+  { key: "kappa_put", label: "κ put", unit: "put-wing σ″ / 2", scale: 1, tick: ".3~f", hover: ".4f" },
+  { key: "kappa_call", label: "κ call", unit: "call-wing σ″ / 2", scale: 1, tick: ".3~f", hover: ".4f" },
 ];
 const SCALE = Object.fromEntries(HIST_PARAMS.map((p) => [p.key, p.scale])) as Record<HistKey, number>;
 
@@ -73,6 +76,62 @@ export function fwdPoints(series: ParamHistoryRow[], key: HistKey, mode: FwdMode
     out.push({ x: 100 * Math.log(b.forward! / a.forward!), y: k * (b[key]! - a[key]!), ts: b.snapshot_ts, ts0: a.snapshot_ts });
   }
   return out;
+}
+
+// ---- actual vs predicted change (smile dynamics) ----
+
+const T_MIN = 0.02;                                   // as the estimator: expiries closer than this are left out
+const ZKEY: Record<HistKey, keyof ZParams> = { sigma_atm: "atm", skew: "skew", kappa_put: "kp", kappa_call: "kc" };
+const zParams = (r: ParamHistoryRow): ZParams | null =>
+  r.sigma_atm == null || r.skew == null || r.kappa_put == null || r.kappa_call == null ? null
+    : { atm: r.sigma_atm, skew: r.skew, kp: r.kappa_put, kc: r.kappa_call };
+const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+/** The name's forward move between consecutive snapshots: the median dlnF across its expiries (as the estimator). */
+export function snapshotMoves(rows: ParamHistoryRow[]): Map<string, { t0: string; x: number }> {
+  const byTs = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    if (r.forward == null || r.forward <= 0 || r.T == null || r.T <= T_MIN) continue;
+    if (!byTs.has(r.snapshot_ts)) byTs.set(r.snapshot_ts, new Map());
+    byTs.get(r.snapshot_ts)!.set(r.expiry_date, Math.log(r.forward));
+  }
+  const snaps = [...new Set(rows.map((r) => r.snapshot_ts))].sort();
+  const out = new Map<string, { t0: string; x: number }>();
+  for (let i = 1; i < snaps.length; i++) {
+    const a = byTs.get(snaps[i - 1]), b = byTs.get(snaps[i]);
+    if (!a || !b) continue;
+    const d = [...b].filter(([e]) => a.has(e)).map(([e, v]) => v - a.get(e)!);
+    if (d.length >= 2) out.set(snaps[i], { t0: snaps[i - 1], x: median(d) });
+  }
+  return out;
+}
+
+/** One expiry and param: x = the change the dynamics model predicted, y = the change the fits show (display units). */
+export function predPoints(series: ParamHistoryRow[], key: HistKey, moves: Map<string, { t0: string; x: number }>,
+  mark: DynamicsMark, withFailed = false): XY[] {
+  const byTs = new Map(series.map((r) => [r.snapshot_ts, r]));
+  const k = SCALE[key], z = ZKEY[key], out: XY[] = [];
+  for (const [t1, { t0, x }] of moves) {
+    const a = byTs.get(t0), b = byTs.get(t1);
+    if (!a || !b || a.T == null || a.T <= T_MIN || (!withFailed && (!isGood(a) || !isGood(b)))) continue;
+    if ((a.smile_w ?? 0) !== (b.smile_w ?? 0)) continue;     // kappas of fits with different widths aren't comparable
+    const p0 = zParams(a), p1 = zParams(b);
+    if (!p0 || !p1) continue;
+    const pred = predictParams(p0, -x / (p0.atm * Math.sqrt(a.T)), mark);
+    out.push({ x: k * (pred[z] - p0[z]), y: k * (p1[z] - p0[z]), ts: t1, ts0: t0 });
+  }
+  return out.sort((p, q) => p.ts.localeCompare(q.ts));
+}
+
+export interface PredFit { n: number; slope: number | null; rho: number | null; skill: number | null }
+
+/** slope of actual on predicted through the origin (1 = calibrated), correlation, and skill = 1 - MAE / MAE(no change). */
+export function predFit(pts: XY[]): PredFit {
+  const n = pts.length;
+  if (n < 3) return { n, slope: null, rho: null, skill: null };
+  const sxx = pts.reduce((t, p) => t + p.x * p.x, 0), sxy = pts.reduce((t, p) => t + p.x * p.y, 0);
+  const absY = pts.reduce((t, p) => t + Math.abs(p.y), 0), absE = pts.reduce((t, p) => t + Math.abs(p.y - p.x), 0);
+  return { n, slope: sxx > 0 ? sxy / sxx : null, rho: ols(pts).rho, skill: absY > 0 ? 1 - absE / absY : null };
 }
 
 export interface Fit { n: number; beta: number | null; alpha: number | null; rho: number | null; se: number | null }

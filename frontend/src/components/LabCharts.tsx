@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { type LabAxis, type LabPoint, type ZParams, terms, xOf, zOf } from "../lib/zquad";
+import { type LabAxis, type LabPoint, type ZParams, volAtZ, xOf, zOf } from "../lib/zquad";
 import { Plot, axis } from "./Plot";
 
 // Colours mirror the CSS tokens: accent = inside, critical = outside.
@@ -17,14 +17,14 @@ function frame(ax: LabAxis) {
   };
 }
 
-interface Props { points: LabPoint[]; p: ZParams; ax: LabAxis }
+interface Props { points: LabPoint[]; p: ZParams; ax: LabAxis; w: number }
 
-export function LabCharts({ points, p, ax }: Props) {
+export function LabCharts({ points, p, ax, w }: Props) {
   const f = useMemo(() => frame(ax), [ax]);
   const gx = useMemo(() => GRID_DELTAS.map((d) => xOf(ax, d)), [ax]);
 
   const smile = useMemo(() => {
-    const curve = GRID_DELTAS.map((d) => { const t = terms(p, zOf(d)); return t.line + t.put + t.call; });
+    const curve = GRID_DELTAS.map((d) => volAtZ(p, zOf(d), w));
     const marks = (side: "bid" | "ask", ok: boolean) => {
       const pts = points.filter((q) => q.inside === ok && q[side] != null);
       const col = ok ? INSIDE : OUTSIDE;

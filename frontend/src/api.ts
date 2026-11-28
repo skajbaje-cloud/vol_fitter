@@ -1,5 +1,5 @@
 import type {
-  ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
+  DynamicsMark, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   SmileOut, SplineExpiry,
 } from "./types";
 
@@ -70,6 +70,8 @@ export const api = {
     if (end) q.set("end", end);
     return request<ParamHistoryRow[]>(`api/fits/history/${enc(name)}?${q}`);
   },
+  /** Current dynamics marks, one per name group (read-only; estimated by scripts/estimate_dynamics.py). */
+  dynamics: () => request<DynamicsMark[]>("api/dynamics"),
   logs: () => request<string[]>("api/logs"),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },

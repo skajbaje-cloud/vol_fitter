@@ -31,6 +31,7 @@ class SmileModelOut(BaseModel):
     skew: float
     kappa_put: float
     kappa_call: float
+    smile_w: float = 0.0
 
 
 class SplineExpiryOut(BaseModel):

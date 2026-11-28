@@ -1,13 +1,15 @@
 """Per-expiry smile in forward-delta space, on the normal-quantile axis z = Phi^-1(call delta).
 
-  sigma(z) = atm + skew * z + kappa_put * (z+)^2 + kappa_call * (z-)^2
-  z+ = max(z, 0) (put side: call delta > 0.5),  z- = max(-z, 0) (call side)
+  sigma(z) = atm + skew * z + kappa_call * z^2 + 2 (kappa_put - kappa_call) w^2 H(z / w)
+  H(x)     = 1/2 [(x^2 + 1) Phi(x) + x phi(x)] - 1/4 - phi(0) x       (H(0) = H'(0) = 0, H'' = Phi)
 
-z is a monotone relabelling of delta (it equals d1), so the model still lives in
-delta space; it stretches the wings, where vol changes fastest per unit delta.
-atm and skew are the vol and slope at z = 0 (50 delta). Each kappa is the vol added
-above the skew line at z = +/-1 (about the 16-delta put / call); the wing keeps
-growing quadratically beyond. Local convexity is 2*kappa on each side.
+so sigma(0) = atm, sigma'(0) = skew, and the convexity sigma''(z) = 2 kappa_call + 2 (kappa_put - kappa_call) Phi(z/w)
+moves smoothly from 2 kappa_call (call wing, z << 0) to 2 kappa_put (put wing, z >> 0); at the money it is
+kappa_put + kappa_call. The width w is one global constant (config.SMILE_SIGMOID_W), not fitted, and is stored
+with every fit. w = 0 is the earlier kinked model: atm + skew z + kappa_put (z+)^2 + kappa_call (z-)^2.
+
+z is a monotone relabelling of delta (it equals d1), so the model still lives in delta space;
+it stretches the wings, where vol changes fastest per unit delta. Positive z is the put side.
 Callable as model(p, quotes) for bidask_fit, reading only quotes["delta"].
 """
 from __future__ import annotations
@@ -23,6 +25,22 @@ logger = get_logger(__name__)
 
 _ATM_BAND = 0.25      # |z| band used to guess atm
 _SKEW_BAND = 0.70     # |z| band used to guess skew
+_PHI0 = 1.0 / np.sqrt(2.0 * np.pi)
+
+
+def sigmoid_h(x) -> np.ndarray:
+    """H(x) = 1/2 [(x^2 + 1) Phi(x) + x phi(x)] - 1/4 - phi(0) x: the twice-integrated normal CDF, H(0) = H'(0) = 0."""
+    x = np.asarray(x, dtype=float)
+    return 0.5 * ((x * x + 1.0) * norm.cdf(x) + x * norm.pdf(x)) - 0.25 - _PHI0 * x
+
+
+def smile_vol(p, z, w: float) -> np.ndarray:
+    """sigma(z) for params p = (atm, skew, kappa_put, kappa_call) and sigmoid width w (w = 0: kinked model)."""
+    atm, skew, k_put, k_call = p
+    z = np.asarray(z, dtype=float)
+    if w <= 0.0:
+        return atm + skew * z + k_put * np.maximum(z, 0.0) ** 2 + k_call * np.maximum(-z, 0.0) ** 2
+    return atm + skew * z + k_call * z * z + 2.0 * (k_put - k_call) * w * w * sigmoid_h(z / w)
 
 
 class DeltaSmileModel:
@@ -37,9 +55,8 @@ class DeltaSmileModel:
         return norm.ppf(np.clip(np.asarray(delta, dtype=float), c, 1.0 - c))
 
     def vol_at_z(self, p, z: np.ndarray) -> np.ndarray:
-        atm, skew, k_put, k_call = p
-        z = np.asarray(z, dtype=float)
-        return atm + skew * z + k_put * np.maximum(z, 0.0) ** 2 + k_call * np.maximum(-z, 0.0) ** 2
+        """p may hold scalars or arrays broadcastable against z (the joint fit passes one row per quote)."""
+        return smile_vol(p, z, self.cfg.sigmoid_w)
 
     def vol_at_delta(self, p, delta) -> np.ndarray:
         return self.vol_at_z(p, self.z_of(delta))

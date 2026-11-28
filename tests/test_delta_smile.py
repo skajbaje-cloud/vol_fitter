@@ -9,34 +9,72 @@ import pytest
 from scipy.stats import norm
 
 from vol_fitter.bidask_fit import fit
-from vol_fitter.smile import DeltaSmileModel, FitFrameBuilder, SmileParams
+from vol_fitter.smile import DeltaSmileModel, FitFrameBuilder, SmileModelConfig, SmileParams
+from vol_fitter.smile.delta_smile import sigmoid_h
 
-MODEL = DeltaSmileModel()
+MODEL = DeltaSmileModel()                                        # default: sigmoid join, w = config.SMILE_SIGMOID_W
+KINKED = DeltaSmileModel(SmileModelConfig(sigmoid_w=0.0))        # the earlier model
 
 
-def test_atm_and_skew_are_value_and_slope_at_50_delta():
+def _convexity(model, p, z, d=1e-4):
+    z = np.asarray(z, dtype=float)
+    return (model.vol_at_z(p, z + d) - 2 * model.vol_at_z(p, z) + model.vol_at_z(p, z - d)) / d ** 2
+
+
+@pytest.mark.parametrize("model", [MODEL, KINKED])
+def test_atm_and_skew_are_value_and_slope_at_50_delta(model):
     p = [0.18, 0.03, 0.04, 0.006]
-    assert MODEL.vol_at_delta(p, [0.5])[0] == pytest.approx(0.18)
+    assert model.vol_at_delta(p, [0.5])[0] == pytest.approx(0.18)
     d = 1e-6
-    slope = (MODEL.vol_at_z(p, [d])[0] - MODEL.vol_at_z(p, [-d])[0]) / (2 * d)
+    slope = (model.vol_at_z(p, [d])[0] - model.vol_at_z(p, [-d])[0]) / (2 * d)
     assert slope == pytest.approx(0.03, abs=1e-6)
 
 
-def test_kappa_is_vol_added_at_z_plus_minus_one():
+def test_kinked_kappa_is_vol_added_at_z_plus_minus_one():
     put_only, call_only = [0.0, 0.0, 0.05, 0.0], [0.0, 0.0, 0.0, 0.02]
-    assert MODEL.vol_at_z(put_only, [1.0, -1.0, 0.0]).tolist() == pytest.approx([0.05, 0.0, 0.0])
-    assert MODEL.vol_at_z(call_only, [1.0, -1.0, 0.0]).tolist() == pytest.approx([0.0, 0.02, 0.0])
+    assert KINKED.vol_at_z(put_only, [1.0, -1.0, 0.0]).tolist() == pytest.approx([0.05, 0.0, 0.0])
+    assert KINKED.vol_at_z(call_only, [1.0, -1.0, 0.0]).tolist() == pytest.approx([0.0, 0.02, 0.0])
     # z = +1 is call delta Phi(1) ~ 0.841, i.e. about the 16-delta put
-    assert MODEL.vol_at_delta(put_only, [norm.cdf(1.0)])[0] == pytest.approx(0.05)
+    assert KINKED.vol_at_delta(put_only, [norm.cdf(1.0)])[0] == pytest.approx(0.05)
 
 
-def test_put_wing_keeps_rising_and_convexity_is_two_kappa():
+def test_kinked_put_wing_keeps_rising_and_convexity_is_two_kappa():
     p = [0.18, 0.03, 0.04, 0.006]
-    v = MODEL.vol_at_delta(p, np.linspace(0.85, 0.999, 60))
+    v = KINKED.vol_at_delta(p, np.linspace(0.85, 0.999, 60))
     assert np.all(np.diff(v) > 0)
-    z, d = np.array([1.5, -1.5]), 1e-4
-    conv = (MODEL.vol_at_z(p, z + d) - 2 * MODEL.vol_at_z(p, z) + MODEL.vol_at_z(p, z - d)) / d ** 2
-    assert conv == pytest.approx([2 * 0.04, 2 * 0.006], rel=1e-4)
+    assert _convexity(KINKED, p, [1.5, -1.5]) == pytest.approx([2 * 0.04, 2 * 0.006], rel=1e-4)
+
+
+def test_sigmoid_h_starts_flat_and_its_second_derivative_is_phi():
+    assert float(sigmoid_h(0.0)) == pytest.approx(0.0, abs=1e-15)
+    d = 1e-4
+    assert float((sigmoid_h(d) - sigmoid_h(-d)) / (2 * d)) == pytest.approx(0.0, abs=1e-8)
+    x = np.array([-2.0, -0.5, 0.3, 1.7])
+    h2 = (sigmoid_h(x + d) - 2 * sigmoid_h(x) + sigmoid_h(x - d)) / d ** 2
+    assert h2 == pytest.approx(norm.cdf(x), rel=1e-5)
+
+
+def test_sigmoid_convexity_runs_from_call_to_put_wing():
+    p, w = [0.18, 0.03, 0.04, 0.006], MODEL.cfg.sigmoid_w
+    z = np.array([-6.0, 0.0, 0.5, 6.0])
+    expected = 2 * 0.006 + 2 * (0.04 - 0.006) * norm.cdf(z / w)
+    assert _convexity(MODEL, p, z) == pytest.approx(expected, rel=1e-4)
+    # at the money the convexity is kappa_put + kappa_call (the dynamics model's skew term)
+    assert _convexity(MODEL, p, [0.0])[0] == pytest.approx(0.04 + 0.006, rel=1e-4)
+
+
+def test_sigmoid_tends_to_the_kinked_model_as_w_shrinks():
+    p, z = [0.2, 0.02, 0.03, 0.01], np.linspace(-3, 3, 41)
+    narrow = DeltaSmileModel(SmileModelConfig(sigmoid_w=1e-5))     # far-wing gap is ~2 phi(0) w |z| (kp - kc)
+    assert narrow.vol_at_z(p, z) == pytest.approx(KINKED.vol_at_z(p, z), abs=1e-6)
+
+
+def test_vol_at_z_broadcasts_per_quote_params():
+    """The joint fit passes a (4, n) parameter array, one column per quote."""
+    P = np.array([[0.2, 0.25], [0.02, 0.0], [0.03, 0.05], [0.01, 0.02]])
+    z = np.array([0.4, -1.1])
+    each = [MODEL.vol_at_z(P[:, i], z[i]) for i in range(2)]
+    assert MODEL.vol_at_z(P, z) == pytest.approx(each)
 
 
 def test_params_roundtrip():

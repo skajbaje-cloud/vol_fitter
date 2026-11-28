@@ -1,6 +1,10 @@
-// Client-side copy of the smile model (src/vol_fitter/smile/delta_smile.py):
-//   sigma(z) = atm + skew*z + kappaPut*(z+)^2 + kappaCall*(z-)^2,  z = Phi^-1(forward call delta)
-// plus the bid-ask fitter's "inside the spread" rule, so sliders can be judged live.
+// Client-side copy of the smile model (src/vol_fitter/smile/delta_smile.py), z = Phi^-1(forward call delta):
+//   sigma(z) = atm + skew*z + kappaCall*z^2 + 2(kappaPut - kappaCall) w^2 H(z/w)
+//   H(x)     = 1/2 [(x^2 + 1) Phi(x) + x phi(x)] - 1/4 - phi(0) x
+// Convexity runs smoothly from 2 kappaCall (call wing) to 2 kappaPut (put wing); kappaPut + kappaCall at the money.
+// w is the sigmoid width stored with each fit; w = 0 (fits made before it) is the kinked model
+//   atm + skew*z + kappaPut*(z+)^2 + kappaCall*(z-)^2.
+// Plus the bid-ask fitter's "inside the spread" rule, so sliders can be judged live.
 import type { SmileOut } from "../types";
 
 export interface ZParams { atm: number; skew: number; kp: number; kc: number }
@@ -9,9 +13,31 @@ export type LabAxis = "delta" | "z";
 export const PARAM_SPECS: { key: keyof ZParams; name: string; unit: string; min: number; max: number; step: number }[] = [
   { key: "atm", name: "ATM vol", unit: "σ at 50Δ", min: 0.05, max: 0.6, step: 0.0005 },
   { key: "skew", name: "Skew", unit: "per unit z", min: -0.15, max: 0.15, step: 0.0005 },
-  { key: "kp", name: "Put kurtosis", unit: "extra vol at z = +1", min: -0.1, max: 0.2, step: 0.0002 },
-  { key: "kc", name: "Call kurtosis", unit: "extra vol at z = −1", min: -0.1, max: 0.1, step: 0.0002 },
+  { key: "kp", name: "Put kurtosis", unit: "put-wing σ″ / 2", min: -0.1, max: 0.2, step: 0.0002 },
+  { key: "kc", name: "Call kurtosis", unit: "call-wing σ″ / 2", min: -0.1, max: 0.1, step: 0.0002 },
 ];
+
+const PHI0 = 0.3989422804014327;      // phi(0) = 1 / sqrt(2 pi)
+
+/** Standard normal CDF (erf by Abramowitz-Stegun 7.1.26, |error| < 1.5e-7). */
+export function normCdf(x: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
+  const erf = 1 - t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+    * Math.exp(-(x * x) / 2);
+  return x >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+
+/** H(x): the normal CDF integrated twice, H(0) = H'(0) = 0, H'' = Phi. */
+export const sigmoidH = (x: number) => 0.5 * ((x * x + 1) * normCdf(x) + x * PHI0 * Math.exp(-(x * x) / 2)) - 0.25 - PHI0 * x;
+
+/** The shape kappaPut multiplies; kappaCall multiplies z^2 minus it. w = 0: (z+)^2. */
+export const putShape = (z: number, w: number) => (w > 0 ? 2 * w * w * sigmoidH(z / w) : Math.max(z, 0) ** 2);
+
+/** sigma''(z): 2 kappaCall on the call wing, 2 kappaPut on the put wing, kappaPut + kappaCall at the money. */
+export function convexity(p: ZParams, z: number, w: number): number {
+  if (w > 0) return 2 * p.kc + 2 * (p.kp - p.kc) * normCdf(z / w);
+  return z > 0 ? 2 * p.kp : z < 0 ? 2 * p.kc : p.kp + p.kc;
+}
 
 const CLIP = 1e-4;
 
@@ -30,11 +56,17 @@ export function ppf(p: number): number {
 
 export const zOf = (delta: number) => ppf(Math.min(Math.max(delta, CLIP), 1 - CLIP));
 
-export function terms(p: ZParams, z: number) {
-  const up = Math.max(z, 0), dn = Math.max(-z, 0);
-  return { line: p.atm + p.skew * z, put: p.kp * up * up, call: p.kc * dn * dn };
+export function terms(p: ZParams, z: number, w: number) {
+  const g = putShape(z, w);
+  return { line: p.atm + p.skew * z, put: p.kp * g, call: p.kc * (z * z - g) };
 }
-export const volAtDelta = (p: ZParams, delta: number) => { const t = terms(p, zOf(delta)); return t.line + t.put + t.call; };
+export const volAtZ = (p: ZParams, z: number, w: number) => { const t = terms(p, z, w); return t.line + t.put + t.call; };
+export const volAtDelta = (p: ZParams, delta: number, w: number) => volAtZ(p, zOf(delta), w);
+
+/** The sigmoid width a stored fit was made with (null: before the sigmoid, i.e. the kinked model). */
+export const fittedW = (s: SmileOut) => s.params.smile_w ?? 0;
+/** The width to draw this expiry with in the Lab: its fit's, or today's for an expiry not fitted yet. */
+export const labW = (s: SmileOut) => s.params.smile_w ?? s.model_w;
 
 /** Chart x for a call delta: 1 − Δ (puts left), or Φ⁻¹(1 − Δ) = −z (same orientation, wings stretched). */
 export const xOf = (axis: LabAxis, delta: number) => (axis === "delta" ? 1 - delta : -zOf(delta));
@@ -70,13 +102,13 @@ export interface LabPoint {
 export interface LabStats { n: number; inside: number; withinHalf: number; medMissBp: number; maxMissVolPts: number }
 
 /** Every usable quote judged against the model with the fitter's rule (half-spread floored at h_min). */
-export function evaluate(s: SmileOut, p: ZParams, axis: LabAxis): { points: LabPoint[]; stats: LabStats } {
+export function evaluate(s: SmileOut, p: ZParams, axis: LabAxis, w: number): { points: LabPoint[]; stats: LabStats } {
   const q = s.quotes, points: LabPoint[] = [], misses: number[] = [];
   let inside = 0, withinHalf = 0, maxMiss = 0;
   q.fwd_delta.forEach((d, i) => {
     const b = q.bid_iv[i], a = q.ask_iv[i];
     if (d == null || (b == null && a == null)) return;
-    const sig = volAtDelta(p, d);
+    const sig = volAtDelta(p, d, w);
     let viol = 0, resid: number | null = null, half: number | null = null;
     if (b != null && a != null) {
       half = Math.max(0.5 * (a - b), s.h_min);
