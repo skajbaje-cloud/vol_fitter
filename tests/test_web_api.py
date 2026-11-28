@@ -275,6 +275,18 @@ def test_fit_coverage_and_expiry_detail(client):
     assert client.get("/api/fits/WEB.A/2020-01-01T00:00:00").status_code == 404
 
 
+def test_param_history_spans_snapshots_and_honours_window(client):
+    rows = client.get("/api/fits/history/WEB.A").json()
+    assert [(r["snapshot_ts"], r["expiry_date"]) for r in rows] == [
+        (ts.isoformat(), e.isoformat()) for ts in (OLD_TS, NEW_TS) for e in EXPIRIES]
+    assert rows[0]["forward"] == pytest.approx(100.5) and rows[0]["discount_factor"] == pytest.approx(0.99)
+    newer = client.get("/api/fits/history/WEB.A", params={"start": "2027-02-02T00:00:00"}).json()
+    assert {r["snapshot_ts"] for r in newer} == {NEW_TS.isoformat()}
+    older = client.get("/api/fits/history/WEB.A", params={"end": "2027-02-01T23:59:59"}).json()
+    assert {r["snapshot_ts"] for r in older} == {OLD_TS.isoformat()}
+    assert client.get("/api/fits/history/NOPE.X").status_code == 404
+
+
 def test_spline_study_endpoint(client):
     r = client.get(f"/api/spline/WEB.A/{NEW_TS.isoformat()}")
     assert r.status_code == 200

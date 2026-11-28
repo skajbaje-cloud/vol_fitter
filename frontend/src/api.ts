@@ -1,5 +1,5 @@
 import type {
-  ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ScheduleItemIn, ScheduleOut, SchedulerStatus,
+  ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   SmileOut, SplineExpiry,
 } from "./types";
 
@@ -63,6 +63,13 @@ export const api = {
   /** Not cached: the model overlay changes on a refit (the server caches the spline fits themselves). */
   splineStudy: (name: string, snapshot: string) => request<SplineExpiry[]>(`api/spline/${enc(name)}/${enc(snapshot)}`),
   expiryFits: (name: string, snapshot: string) => request<ExpiryFit[]>(`api/fits/${enc(name)}/${enc(snapshot)}`),
+  /** Every expiry of every snapshot in [start, end] (naive ISO timestamps, both optional), oldest first. Not cached: new snapshots land. */
+  paramHistory: (name: string, start?: string, end?: string) => {
+    const q = new URLSearchParams();
+    if (start) q.set("start", start);
+    if (end) q.set("end", end);
+    return request<ParamHistoryRow[]>(`api/fits/history/${enc(name)}?${q}`);
+  },
   logs: () => request<string[]>("api/logs"),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },

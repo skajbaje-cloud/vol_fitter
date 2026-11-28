@@ -250,3 +250,19 @@ export interface SplineExpiry {
     bid_active: boolean[]; ask_active: boolean[]; bid_slack: number[]; ask_slack: number[];
   };
 }
+
+/** One expiry of one snapshot over time: forward, discounting and smile params (null until fitted). */
+export interface ParamHistoryRow {
+  snapshot_ts: string;
+  expiry_date: string;
+  T: number | null;
+  forward: number | null;
+  discount_factor: number | null;
+  fit_status: string | null;
+  smile_quality_flag: string | null;
+  pct_inside: number | null;
+  sigma_atm: number | null;
+  skew: number | null;
+  kappa_put: number | null;
+  kappa_call: number | null;
+}

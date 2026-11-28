@@ -53,6 +53,22 @@ class ExpiryFitOut(BaseModel):
     fit_ts: datetime | None
 
 
+class ParamHistoryOut(BaseModel):
+    """One expiry of one snapshot: forward, discounting and smile params (NULL until fitted)."""
+    snapshot_ts: datetime
+    expiry_date: date
+    T: float | None
+    forward: float | None
+    discount_factor: float | None
+    fit_status: str | None
+    smile_quality_flag: str | None
+    pct_inside: float | None
+    sigma_atm: float | None
+    skew: float | None
+    kappa_put: float | None
+    kappa_call: float | None
+
+
 class FitSnapshotSummaryOut(BaseModel):
     """One fitted snapshot inside a fit job's result."""
     snapshot_ts: datetime
