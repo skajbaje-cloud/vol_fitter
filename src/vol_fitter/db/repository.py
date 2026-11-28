@@ -3,8 +3,8 @@
 No pricing/snapshot-domain logic here on purpose — this class only knows
 how to move rows (dataclasses for single-row tables, DataFrames for bulk
 tables) in and out of the tables defined in schema.py. Names live in
-name_queries.py, smile-fit queries in fit_queries.py and the snapshot
-schedule in schedule_queries.py (all mixed in).
+name_queries.py, smile-fit queries in fit_queries.py, the snapshot schedule in
+schedule_queries.py and smile dynamics in dynamics_queries.py (all mixed in).
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.engine import Engine
 
 from vol_fitter.db import schema
+from vol_fitter.db.dynamics_queries import DynamicsQueriesMixin
 from vol_fitter.db.fit_queries import FitQueriesMixin
 from vol_fitter.db.name_queries import NameQueriesMixin
 from vol_fitter.db.schedule_queries import ScheduleQueriesMixin
@@ -26,7 +27,7 @@ logger = get_logger(__name__)
 
 
 
-class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixin):
+class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixin, DynamicsQueriesMixin):
     def __init__(self, engine: Engine):
         self.engine = engine
 

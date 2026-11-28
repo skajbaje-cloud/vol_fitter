@@ -1,8 +1,12 @@
 import { useMemo } from "react";
-import { X_LABELS, bidAskPoints, fittedCurve, hasFit, interp, midCurve, type Pt } from "../lib/smile";
-import { seriesLabel } from "../lib/format";
-import type { Compare, SeriesSpec, SmileOut, XMode } from "../types";
+import { markFor, predictParams, zMove } from "../lib/dynamics";
+import { X_LABELS, bidAskPoints, fittedCurve, hasFit, interp, midCurve, modelCurve, type Pt } from "../lib/smile";
+import { fmtTs, seriesLabel } from "../lib/format";
+import { fittedParams, fittedW } from "../lib/zquad";
+import type { Compare, DynamicsMark, NameOut, SeriesSpec, SmileOut, XMode } from "../types";
 import { Plot, SERIES_COLORS, axis } from "./Plot";
+
+export type BaseMode = "quoted" | "predicted";
 
 interface Props {
   series: SeriesSpec[];
@@ -10,6 +14,27 @@ interface Props {
   xMode: XMode;
   /** With two or more series, a second panel underneath (same x axis) compares each one with the baseline. */
   compare: Compare | null;
+  /** "predicted": a series of the baseline's name and expiry at another snapshot is compared with the baseline's
+   *  fit moved to that series' forward by the dynamics model, rather than with the baseline as quoted. */
+  baseMode: BaseMode;
+  names: NameOut[];
+  marks: DynamicsMark[];
+}
+
+/** Can `spec` be compared with a predicted baseline at all (same name and expiry, another snapshot)? */
+export const predictable = (spec: SeriesSpec, base: SeriesSpec) =>
+  spec.id !== base.id && spec.name === base.name && spec.expiry === base.expiry && spec.snapshot !== base.snapshot;
+
+/** The baseline's fit moved to s's forward, drawn at s's own strikes; or why it can't be. */
+function predictedBase(base: SmileOut, s: SmileOut, xMode: XMode, mark: DynamicsMark | null):
+  { curve: Pt[]; u: number; dlnF: number } | { why: string } {
+  const p = fittedParams(base);
+  const F0 = base.params.forward, F1 = s.params.forward, T = base.T;
+  if (!p) return { why: "the baseline expiry has no stored fit" };
+  if (!mark) return { why: "no dynamics coefficients are stored (run scripts/estimate_dynamics.py)" };
+  if (F0 == null || F1 == null || T == null || T <= 0) return { why: "a forward or T is missing" };
+  const u = zMove(F0, F1, p.atm, T);
+  return { curve: modelCurve(s, predictParams(p, u, mark), fittedW(base), xMode), u, dlnF: Math.log(F1 / F0) };
 }
 
 const LEVELS_PX = 440, COMPARE_PX = 240;
@@ -32,7 +57,7 @@ function line(pts: Pt[], name: string, color: string, label: string, fmt: string
   };
 }
 
-export function SmileChart({ series, smiles, xMode, compare }: Props) {
+export function SmileChart({ series, smiles, xMode, compare, baseMode, names, marks }: Props) {
   const stacked = compare !== null && series.length > 1;
 
   const { data, notes } = useMemo(() => {
@@ -74,8 +99,30 @@ export function SmileChart({ series, smiles, xMode, compare }: Props) {
           line: { color, width: 1.5, dash: "dot" }, hoverinfo: "skip" });
         return;
       }
+      let ref = baseCurve;
+      if (baseMode === "predicted" && baseSmile) {
+        if (!predictable(spec, baseline)) {
+          notes.add(`${label}: compared with the baseline as quoted (a prediction needs the baseline's underlying and expiry at another snapshot).`);
+        } else {
+          const mark = markFor(spec.name, names, marks);
+          const pred = predictedBase(baseSmile, s, xMode, mark);
+          if ("why" in pred) {
+            notes.add(`${label}: compared with the baseline as quoted, because ${pred.why}.`);
+          } else {
+            ref = pred.curve;
+            const baseIdx = series.findIndex((x) => x.id === baseline.id);
+            const baseColor = SERIES_COLORS[baseIdx % SERIES_COLORS.length];
+            traces.push({ ...line(pred.curve, `${seriesLabel(baseline)} predicted at ${fmtTs(spec.snapshot).slice(5, 16)}`, baseColor,
+              `predicted from ${seriesLabel(baseline)}`, ".2%", true), line: { color: baseColor, width: 1.8, dash: "dash" } });
+            const fitW = fittedW(baseSmile), markW = mark?.smile_w ?? 0;
+            notes.add(`${label}: baseline predicted for a forward move of ${(pred.dlnF * 100).toFixed(2)}% (u = ${pred.u.toFixed(3)}), `
+              + `with the ${mark?.group_name} coefficients of ${fmtTs(mark?.created_ts).slice(0, 10)}.`
+              + (Math.abs(fitW - markW) > 1e-9 ? ` Those were estimated on fits with w = ${markW}; this fit has w = ${fitW}.` : ""));
+          }
+        }
+      }
       const pts = curveOf(spec, s)
-        .map((p) => ({ ...p, base: interp(baseCurve, p.x) }))
+        .map((p) => ({ ...p, base: interp(ref, p.x) }))
         .filter((p) => p.base != null && (!ratio || p.base > 0))
         .map((p) => ({ ...p, y: ratio ? p.y / (p.base as number) : p.y - (p.base as number) }));
       traces.push({ ...line(pts, `${label} ${ratio ? "÷" : "−"} baseline`, color, label, ratio ? ".3f" : "+.2%"), yaxis: "y2", showlegend: false });
@@ -83,7 +130,7 @@ export function SmileChart({ series, smiles, xMode, compare }: Props) {
         notes.add("Strikes of different underlyings aren't comparable: use delta, z or moneyness to compare across names.");
     });
     return { data: traces, notes: [...notes] };
-  }, [series, smiles, xMode, compare, stacked]);
+  }, [series, smiles, xMode, compare, stacked, baseMode, names, marks]);
 
   const height = stacked ? LEVELS_PX + COMPARE_PX : LEVELS_PX;
   const layout = useMemo(() => {
@@ -95,13 +142,13 @@ export function SmileChart({ series, smiles, xMode, compare }: Props) {
       ...(stacked && {
         yaxis2: axis({
           domain: [0, split - 0.02],
-          title: { text: compare === "ratio" ? "÷ baseline" : "− baseline" },
+          title: { text: `${compare === "ratio" ? "÷" : "−"} ${baseMode === "predicted" ? "predicted " : ""}baseline` },
           tickformat: compare === "ratio" ? ".2f" : "+.1%",
         }),
       }),
       legend: { orientation: "h", y: -70 / height, font: { size: 10.5 } },
     };
-  }, [xMode, stacked, compare, height]);
+  }, [xMode, stacked, compare, height, baseMode]);
 
   return (
     <>

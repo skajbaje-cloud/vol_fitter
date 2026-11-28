@@ -104,6 +104,7 @@ maturity_params = Table(
     Column("skew", DOUBLE),
     Column("kappa_call", DOUBLE),
     Column("kappa_put", DOUBLE),
+    Column("smile_w", DOUBLE),                 # sigmoid width the smile was fitted with (NULL = 0, kinked model)
     Column("smile_fit_rmse", DOUBLE),          # RMS(model - mid) over two-sided quotes, vol units
     Column("smile_quality_flag", String(8)),   # ok | failed | miss (some model_miss quotes)
     Column("fit_status", String(16)),
@@ -188,6 +189,35 @@ schedule_runs = Table(
     Column("created_ts", DateTime),
     # The guard against double-firing: a firing is claimed by inserting this row.
     UniqueConstraint("name_id", "scheduled_for_utc", name="uq_schedule_runs_name_time"),
+)
+
+# ---- smile dynamics (vol_fitter.dynamics) ----
+# One row per name group per estimation run (scripts/estimate_dynamics.py); the current mark of a group is
+# its newest row. group_name "ALL" is the pooled fallback. A pruned coefficient is 0 with a NULL se.
+dynamics_coefs = Table(
+    "dynamics_coefs",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("group_name", String(32), nullable=False),
+    Column("created_ts", DateTime, nullable=False),
+    Column("lam_a", DOUBLE, nullable=False),      # d atm  = lam_a * skew * u + del_a * u^2
+    Column("lam_a_se", DOUBLE),
+    Column("del_a", DOUBLE, nullable=False),
+    Column("del_a_se", DOUBLE),
+    Column("lam_s", DOUBLE, nullable=False),      # d skew = lam_s * (kappa_put + kappa_call) * u
+    Column("lam_s_se", DOUBLE),
+    Column("nu_c", DOUBLE, nullable=False),       # d kappa_call = nu_c * u
+    Column("nu_c_se", DOUBLE),
+    Column("nu_p", DOUBLE, nullable=False),       # d kappa_put  = nu_p * u
+    Column("nu_p_se", DOUBLE),
+    Column("n_changes", Integer),
+    Column("n_names", Integer),
+    Column("n_clusters", Integer),
+    Column("window_start", DateTime),
+    Column("window_end", DateTime),
+    Column("smile_w", DOUBLE),                    # sigmoid width of the fits it was estimated on
+    Column("p_max", DOUBLE),                      # pruning threshold used
+    UniqueConstraint("group_name", "created_ts", name="uq_dynamics_coefs_group_ts"),
 )
 
 app_settings = Table(

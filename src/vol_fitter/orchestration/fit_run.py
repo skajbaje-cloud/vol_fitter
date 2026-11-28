@@ -130,11 +130,21 @@ def run_unfitted(repo: VolFitterRepository, underlying: str, anchor: bool = True
     return [run_fit(repo, underlying, ts, anchor=anchor) for ts in repo.list_unfitted_snapshots(rec.name_id)]
 
 
+def run_all(repo: VolFitterRepository, underlying: str, anchor: bool = True) -> list[FitRunResult]:
+    """Refit every stored snapshot, oldest first (e.g. after the smile model or its width changes)."""
+    rec = repo.get_name(underlying)
+    if rec is None:
+        raise UnregisteredNameError(f"'{underlying}' isn't registered")
+    return [run_fit(repo, underlying, ts, anchor=anchor) for ts in sorted(repo.list_snapshot_timestamps(rec.name_id))]
+
+
 def run_fit_job(repo: VolFitterRepository, underlying: str, mode: str,
                 snapshot_ts: str | datetime | None = None, anchor: bool = True) -> list[FitRunResult]:
-    """Entry point for the web fit queue. mode: "latest" | "unfitted" | "snapshot" (needs snapshot_ts)."""
+    """Entry point for the web fit queue. mode: "latest" | "unfitted" | "all" | "snapshot" (needs snapshot_ts)."""
     if mode == "unfitted":
         return run_unfitted(repo, underlying, anchor=anchor)
+    if mode == "all":
+        return run_all(repo, underlying, anchor=anchor)
     if mode == "snapshot":
         if snapshot_ts is None:
             raise ValueError("mode 'snapshot' needs a snapshot_ts")
@@ -170,7 +180,7 @@ def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFi
         "fit_objective": res.objective, "n_fit_quotes": res.n_quotes, "pct_inside": res.pct_inside,
         "n_outliers": s.n_outliers, "refit": res.p_first is not None,
         "anchor_snapshot_ts": s.anchor_snapshot_ts, "anchor_lambda": res.anchor_lambda,
-        "fit_method": method, "fit_ts": fit_ts,
+        "smile_w": model.cfg.sigmoid_w, "fit_method": method, "fit_ts": fit_ts,
     }
 
 

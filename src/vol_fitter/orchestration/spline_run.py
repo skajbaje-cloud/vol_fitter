@@ -42,6 +42,8 @@ def run_spline_study(repo: VolFitterRepository, name_id: int, snapshot_ts: datet
     out = []
     for _, m in mats.iterrows():
         model = {c: float(m[c]) for c in _MODEL_COLS} if all(pd.notna(m.get(c)) for c in _MODEL_COLS) else None
+        if model is not None:
+            model["smile_w"] = float(m["smile_w"]) if pd.notna(m.get("smile_w")) else 0.0
         out.append(ExpirySpline(expiry=m["expiry_date"], T=float(m["T"]), forward=float(m["forward"]),
                                 fit=fits[m["expiry_date"]], model=model))
     return out

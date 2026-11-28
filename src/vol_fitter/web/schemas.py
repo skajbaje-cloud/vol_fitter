@@ -33,6 +33,7 @@ class MaturityParamsOut(BaseModel):
     skew: float | None
     kappa_call: float | None
     kappa_put: float | None
+    smile_w: float | None = None     # sigmoid width of the fit (None/0 = kinked model)
     smile_fit_rmse: float | None
     smile_quality_flag: str | None
     fit_status: str | None = None
@@ -48,6 +49,7 @@ class SmileOut(BaseModel):
     T: float | None
     spot: float | None
     h_min: float                     # bid-ask fitter's half-spread floor, for "inside" checks client-side
+    model_w: float                   # today's global sigmoid width (a stored fit carries its own params.smile_w)
     params: MaturityParamsOut
     quotes: SmileQuotes
 

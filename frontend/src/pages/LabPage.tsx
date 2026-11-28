@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { api, nearestExpiry } from "../api";
 import { CurvatureStudy } from "../components/CurvatureStudy";
+import { DynamicsStudy } from "../components/DynamicsStudy";
 import { ForwardPanel } from "../components/ForwardPanel";
 import { LabCharts } from "../components/LabCharts";
 import { NameSnapshotFields, useNameSnapshot } from "../components/NameSnapshotPicker";
@@ -9,16 +10,18 @@ import { ParamSliders } from "../components/ParamSliders";
 import { ParamStudy } from "../components/ParamStudy";
 import { Seg } from "../components/Seg";
 import { StepSelect } from "../components/StepSelect";
-import { type LabAxis, type ZParams, evaluate, fittedParams, guessParams } from "../lib/zquad";
+import { type LabAxis, type ZParams, evaluate, fittedParams, guessParams, labW } from "../lib/zquad";
 import type { NameOut, SeriesSpec, SmileOut } from "../types";
 
-type View = "smile" | "curvature" | "params" | "time" | "fwd";
+type View = "smile" | "curvature" | "params" | "time" | "fwd" | "pred" | "dyn";
 const VIEWS = [
   { value: "smile" as const, label: "Smile" },
   { value: "curvature" as const, label: "Curvature" },
   { value: "params" as const, label: "Params vs T" },
   { value: "time" as const, label: "Params vs time" },
   { value: "fwd" as const, label: "Params vs fwd" },
+  { value: "pred" as const, label: "Predicted moves" },
+  { value: "dyn" as const, label: "Dynamics" },
 ];
 
 interface Props {
@@ -27,7 +30,7 @@ interface Props {
   onOpenInPlots: (spec: Omit<SeriesSpec, "id" | "baseline">) => void;
 }
 
-/** Five ways to look at the model; nothing here is stored. Each view keeps its state once opened. */
+/** Seven ways to look at the model. Only the Dynamics view stores anything (a coefficient mark, on Save). Each view keeps its state once opened. */
 export function LabPage({ names, active, onOpenInPlots }: Props) {
   const [view, setView] = useState<View>("smile");
   const [opened, setOpened] = useState<Set<View>>(new Set(["smile"]));
@@ -44,11 +47,14 @@ export function LabPage({ names, active, onOpenInPlots }: Props) {
           <ParamStudy names={names} viewSwitch={viewSwitch} active={active && view === "params"} onOpenInPlots={onOpenInPlots} />
         </div>
       )}
-      {(["time", "fwd"] as const).map((m) => opened.has(m) && (
+      {(["time", "fwd", "pred"] as const).map((m) => opened.has(m) && (
         <div key={m} hidden={view !== m}>
           <ParamHistory mode={m} names={names} viewSwitch={viewSwitch} active={active && view === m} />
         </div>
       ))}
+      {opened.has("dyn") && (
+        <div hidden={view !== "dyn"}><DynamicsStudy names={names} viewSwitch={viewSwitch} active={active && view === "dyn"} /></div>
+      )}
     </>
   );
 }
@@ -88,7 +94,8 @@ function SmileLab({ names, viewSwitch }: { names: NameOut[]; viewSwitch: ReactNo
   }, [name, snapshot, expiry, mats]);
 
   const fitted = smile ? fittedParams(smile) : null;
-  const result = useMemo(() => (smile && p ? evaluate(smile, p, ax) : null), [smile, p, ax]);
+  const w = smile ? labW(smile) : 0;
+  const result = useMemo(() => (smile && p ? evaluate(smile, p, ax, w) : null), [smile, p, ax, w]);
 
   return (
     <>
@@ -105,9 +112,9 @@ function SmileLab({ names, viewSwitch }: { names: NameOut[]; viewSwitch: ReactNo
       {error && <div className="note error">{error}</div>}
       {smile && p && result && (
         <div className="plots-layout">
-          <div className="panel"><LabCharts points={result.points} p={p} ax={ax} /></div>
+          <div className="panel"><LabCharts points={result.points} p={p} ax={ax} w={w} /></div>
           <div className="side-stack">
-            <ParamSliders p={p} fitted={fitted} stats={result.stats} onChange={setP}
+            <ParamSliders p={p} w={w} fitted={fitted} stats={result.stats} onChange={setP}
               onReset={() => setP(fitted ?? guessParams(smile))} />
             <ForwardPanel smile={smile} />
           </div>

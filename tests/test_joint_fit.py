@@ -61,8 +61,10 @@ def test_empty_put_wing_is_borrowed_from_neighbours():
     frames = [frame(t, P, seed=i) for i, t in enumerate((0.25, 0.5, 1.0))]
     frames[1] = frames[1][frames[1]["z"] <= 0.0].reset_index(drop=True)      # no put wing at all
     res = joint(frames)
-    assert abs(alone(frames[1]).p[2] - P[2]) > 0.01                          # alone, the wing is a guess
-    assert res["E0.5"].p[2] == pytest.approx(P[2], abs=0.004)
+    # Alone, the put wing is only pinned through the convexity at the money (kappa_put + kappa_call with the
+    # sigmoid join); with its neighbours it is recovered far more closely.
+    alone_err, joint_err = abs(alone(frames[1]).p[2] - P[2]), abs(res["E0.5"].p[2] - P[2])
+    assert joint_err < 0.004 and alone_err > 5 * joint_err
     assert all(r.pct_inside == 1.0 for r in res.values())
 
 

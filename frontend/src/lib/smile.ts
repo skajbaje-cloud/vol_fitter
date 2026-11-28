@@ -1,5 +1,5 @@
 import type { SmileOut, XMode } from "../types";
-import { fittedParams, volAtDelta, zOf } from "./zquad";
+import { type ZParams, fittedParams, fittedW, volAtDelta, zOf } from "./zquad";
 
 export interface Pt {
   x: number;
@@ -63,7 +63,11 @@ export function midCurve(s: SmileOut, mode: XMode): Pt[] {
 /** The stored fit evaluated at every out-of-the-money strike (one-sided quotes too); empty if not fitted. */
 export function fittedCurve(s: SmileOut, mode: XMode): Pt[] {
   const p = fittedParams(s);
-  if (!p) return [];
+  return p ? modelCurve(s, p, fittedW(s), mode) : [];
+}
+
+/** Any smile params p (width w) evaluated at s's out-of-the-money strikes, at s's own forward deltas. */
+export function modelCurve(s: SmileOut, p: ZParams, w: number, mode: XMode): Pt[] {
   const q = s.quotes;
   const F = forwardOf(s);
   const out: Pt[] = [];
@@ -71,7 +75,7 @@ export function fittedCurve(s: SmileOut, mode: XMode): Pt[] {
     const [k, c, d] = [q.strike[i], q.is_call[i], q.fwd_delta[i]];
     if (c !== k >= F || d == null) continue;
     const x = mode === "strike" ? k : mode === "moneyness" ? k / F : xOfCallDelta(mode, d);
-    out.push({ x, y: volAtDelta(p, d), strike: k, isCall: c });
+    out.push({ x, y: volAtDelta(p, d, w), strike: k, isCall: c });
   }
   return out.sort((a, b) => a.x - b.x);
 }

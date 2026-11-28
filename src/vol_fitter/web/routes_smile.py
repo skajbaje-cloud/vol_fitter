@@ -6,6 +6,7 @@ from datetime import date, datetime
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from vol_fitter import config
 from vol_fitter.db.repository import VolFitterRepository
 from vol_fitter.orchestration.fit_run import default_fit_config
 from vol_fitter.smile import FitFrameBuilder
@@ -47,6 +48,7 @@ def get_smile(
         T=p.get("T"),
         spot=snapshot.get("spot"),
         h_min=default_fit_config().h_min,
+        model_w=config.SMILE_SIGMOID_W,
         params=MaturityParamsOut(**{k: p.get(k) for k in MaturityParamsOut.model_fields}),
         quotes=SmileQuotes(**{f: _nullable(quotes[f]) if f != "is_call" else quotes[f].tolist() for f in _QUOTE_FIELDS}),
     )

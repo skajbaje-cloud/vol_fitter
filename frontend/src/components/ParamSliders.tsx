@@ -2,17 +2,20 @@ import { PARAM_SPECS, type LabStats, type ZParams } from "../lib/zquad";
 
 interface Props {
   p: ZParams;
+  w: number;                     // sigmoid width the curve is drawn with
   fitted: ZParams | null;        // stored fit for this expiry, if any
   stats: LabStats;
   onChange: (p: ZParams) => void;
   onReset: () => void;
 }
 
-export function ParamSliders({ p, fitted, stats, onChange, onReset }: Props) {
+export function ParamSliders({ p, w, fitted, stats, onChange, onReset }: Props) {
   return (
     <div className="panel">
-      <div className="panel-head" title="σ = atm + skew·z + κput·(z⁺)² + κcall·(z⁻)², z = Φ⁻¹(call Δ). Sliders only move the chart; nothing is saved.">
-        Parameters <span className="muted">ⓘ</span>
+      <div className="panel-head" title={w > 0
+        ? `σ = atm + skew·z + κcall·z² + 2(κput − κcall)·w²·H(z/w), w = ${w}: convexity 2κcall on the call wing, 2κput on the put wing, κput + κcall at the money. z = Φ⁻¹(call Δ). Sliders only move the chart; nothing is saved.`
+        : "σ = atm + skew·z + κput·(z⁺)² + κcall·(z⁻)² (kinked: fitted before the sigmoid join), z = Φ⁻¹(call Δ). Sliders only move the chart; nothing is saved."}>
+        Parameters <span className="muted">{w > 0 ? `w ${w}` : "kinked"} ⓘ</span>
       </div>
       <div className="panel-body lab-params">
         {PARAM_SPECS.map((s) => (

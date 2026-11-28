@@ -3,10 +3,10 @@ import { api } from "../api";
 import { ParamsPanel } from "../components/ParamsPanel";
 import { Seg, X_OPTIONS } from "../components/Seg";
 import { SeriesPanel } from "../components/SeriesPanel";
-import { SmileChart } from "../components/SmileChart";
+import { type BaseMode, SmileChart, predictable } from "../components/SmileChart";
 import { SmileGrid } from "../components/SmileGrid";
 import { seriesLabel } from "../lib/format";
-import type { Compare, NameOut, SeriesSpec, SmileOut, XMode } from "../types";
+import type { Compare, DynamicsMark, NameOut, SeriesSpec, SmileOut, XMode } from "../types";
 
 interface Props {
   names: NameOut[];
@@ -23,6 +23,9 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
   const [view, setView] = useState<View>("single");
   const [xMode, setXMode] = useState<XMode>("delta");
   const [compare, setCompare] = useState<Compare>("diff");
+  const [baseMode, setBaseMode] = useState<BaseMode>("quoted");
+  const [marks, setMarks] = useState<DynamicsMark[]>([]);
+  useEffect(() => { api.dynamics().then(setMarks, () => setMarks([])); }, []);
   useEffect(() => setView("single"), [resetKey]);
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const [smiles, setSmiles] = useState<Record<number, SmileOut | undefined>>({});
@@ -56,6 +59,8 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
   }
 
   const focused = series.find((s) => s.id === focusedId) ?? series[series.length - 1];
+  const baseline = series.find((s) => s.baseline) ?? series[0];
+  const canPredict = series.some((s) => predictable(s, baseline));
   const viewSwitch = (
     <div className="field"><span className="field-label">View</span>
       <Seg label="View" value={view} onChange={setView} options={[{ value: "single", label: "Single" }, { value: "grid", label: "Grid" }]} />
@@ -77,11 +82,19 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
                 { value: "diff", label: "Difference" }, { value: "ratio", label: "Ratio" }]} />
             </div>
           )}
+          {canPredict && (
+            <div className="field" title="Predicted: the baseline's fit moved to each later (or earlier) snapshot's forward by the smile-dynamics model, so the lower panel shows only what the model did not expect. Needs the same underlying and expiry.">
+              <span className="field-label">Baseline</span>
+              <Seg label="Baseline" value={baseMode} onChange={setBaseMode} options={[
+                { value: "quoted", label: "As quoted" }, { value: "predicted", label: "Predicted" }]} />
+            </div>
+          )}
         </div>
 
         <div className="plots-layout">
           <div className="panel chart-box">
-            <SmileChart series={series} smiles={smiles} xMode={xMode} compare={compare} />
+            <SmileChart series={series} smiles={smiles} xMode={xMode} compare={compare}
+              baseMode={canPredict ? baseMode : "quoted"} names={names} marks={marks} />
             {series.filter((s) => errors[s.id]).map((s) => <div key={s.id} className="note error">{seriesLabel(s)}: {errors[s.id]}</div>)}
           </div>
           <div className="side-stack">

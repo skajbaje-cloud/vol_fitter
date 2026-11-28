@@ -6,12 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-FitMode = Literal["latest", "unfitted", "snapshot"]
+FitMode = Literal["latest", "unfitted", "all", "snapshot"]
 
 
 class FitRunRequest(BaseModel):
     names: list[str] = Field(min_length=1, max_length=500)
-    mode: FitMode = "latest"                 # latest snapshot | every unfitted snapshot | one given snapshot
+    mode: FitMode = "latest"                 # latest | every unfitted | every snapshot (refit) | one given snapshot
     snapshot_ts: datetime | None = None      # only with mode "snapshot" (and a single name)
     anchor: bool = True                      # warm-start/anchor each expiry on the previous fit
 
@@ -48,6 +48,7 @@ class ExpiryFitOut(BaseModel):
     skew: float | None
     kappa_put: float | None
     kappa_call: float | None
+    smile_w: float | None = None
     refit: bool | None
     anchor_snapshot_ts: datetime | None
     fit_ts: datetime | None
@@ -67,6 +68,7 @@ class ParamHistoryOut(BaseModel):
     skew: float | None
     kappa_put: float | None
     kappa_call: float | None
+    smile_w: float | None = None
 
 
 class FitSnapshotSummaryOut(BaseModel):

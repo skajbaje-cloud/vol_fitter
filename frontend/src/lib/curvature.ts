@@ -1,15 +1,16 @@
 /** Plotly figures for the bid-ask spline (curvature) study. Axis: z = Phi^-1(1 - call delta), increasing with strike. */
 import { SERIES_COLORS, axis } from "../components/Plot";
 import type { SplineExpiry } from "../types";
+import { type ZParams, convexity, volAtZ } from "./zquad";
 
 type Model = NonNullable<SplineExpiry["model"]>;
 const VP = 100;                                   // curvature shown in vol points per z^2
 const SPLINE = SERIES_COLORS[0], MODEL = SERIES_COLORS[1], TOUCH = SERIES_COLORS[3], BROKEN = "#e66767";
 const SEG = "rgba(195,194,183,0.35)";
 
-/** The stored smile model, moved onto this axis (its own z is Phi^-1(call delta) = -z). */
-export const modelVol = (m: Model, z: number) =>
-  m.sigma_atm - m.skew * z + m.kappa_put * Math.max(-z, 0) ** 2 + m.kappa_call * Math.max(z, 0) ** 2;
+const zp = (m: Model): ZParams => ({ atm: m.sigma_atm, skew: m.skew, kp: m.kappa_put, kc: m.kappa_call });
+/** The stored smile model, moved onto this axis (its own z is Phi^-1(call delta) = -z), with the width it was fitted with. */
+export const modelVol = (m: Model, z: number) => volAtZ(zp(m), -z, m.smile_w);
 
 const zAxis = (extra: Record<string, unknown> = {}) =>
   axis({ title: { text: "z = Φ⁻¹(1 − call Δ)", standoff: 4 }, zeroline: true, ...extra });
@@ -63,15 +64,20 @@ export function smileFigure(e: SplineExpiry, showItm: boolean) {
     xaxis: zAxis(), yaxis: axis({ tickformat: ".0%", range: [Math.max(lo - pad, 0), hi + pad] }) } };
 }
 
-/** s''(z) of the spline against the model's step (2 kappa each side of z = 0), with the wing peaks. */
+/** s''(z) of the spline against the model's convexity (2 kappa on each wing, joined at z = 0), with the wing peaks. */
 export function curvatureFigure(e: SplineExpiry) {
   const data: unknown[] = [
     { type: "scatter", mode: "lines", name: "spline s''", x: e.grid_z, y: e.s2.map((v) => v * VP), line: { color: SPLINE, width: 2 },
       hovertemplate: "z %{x:.3f}<br>s'' %{y:.2f} vp/z²<extra></extra>" },
   ];
   if (e.model && e.grid_z.length) {
-    const lo = e.grid_z[0], hi = e.grid_z[e.grid_z.length - 1], kp = 2 * e.model.kappa_put * VP, kc = 2 * e.model.kappa_call * VP;
-    data.push({ type: "scatter", mode: "lines", name: "current model (2κ)", x: [lo, 0, 0, hi], y: [kp, kp, kc, kc],
+    // Convexity is unchanged by z -> -z, so the model's own sigma''(-z) is the curve on this axis.
+    const m = e.model, w = m.smile_w;
+    const lo = e.grid_z[0], hi = e.grid_z[e.grid_z.length - 1];
+    const xs = w > 0 ? e.grid_z : [lo, 0, 0, hi];
+    const ys = w > 0 ? xs.map((z) => convexity(zp(m), -z, w) * VP)
+      : [2 * m.kappa_put, 2 * m.kappa_put, 2 * m.kappa_call, 2 * m.kappa_call].map((v) => v * VP);
+    data.push({ type: "scatter", mode: "lines", name: "current model σ''", x: xs, y: ys,
       line: { color: MODEL, width: 1.5, dash: "dash" }, hovertemplate: "model %{y:.2f} vp/z²<extra></extra>" });
   }
   const peaks = [e.put_peak, e.call_peak].filter((p) => p.z != null && p.s2 != null);

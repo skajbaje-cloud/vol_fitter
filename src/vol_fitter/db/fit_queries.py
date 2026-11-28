@@ -66,7 +66,7 @@ class FitQueriesMixin:
         mp = schema.maturity_params
         query = select(
             mp.c.snapshot_ts, mp.c.expiry_date, mp.c.T, mp.c.forward, mp.c.discount_factor, mp.c.fit_status,
-            mp.c.smile_quality_flag, mp.c.pct_inside, mp.c.sigma_atm, mp.c.skew, mp.c.kappa_put, mp.c.kappa_call,
+            mp.c.smile_quality_flag, mp.c.pct_inside, mp.c.sigma_atm, mp.c.skew, mp.c.kappa_put, mp.c.kappa_call, mp.c.smile_w,
         ).where(mp.c.name_id == name_id)
         if start is not None:
             query = query.where(mp.c.snapshot_ts >= start)
