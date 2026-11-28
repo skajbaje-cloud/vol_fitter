@@ -52,7 +52,7 @@ class FitQueriesMixin:
                    mp.c.kappa_call, mp.c.pct_inside)
             .select_from(mp.join(n, n.c.name_id == mp.c.name_id))
             .where(mp.c.snapshot_ts < before, mp.c.snapshot_ts >= before - timedelta(days=lookback_days),
-                   mp.c.fit_status == "ok")
+                   mp.c.fit_status == "ok", n.c.deleted_ts.is_(None))
         )
         df = pd.read_sql(query, self.engine)
         if df.empty:
