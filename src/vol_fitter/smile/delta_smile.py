@@ -43,6 +43,16 @@ def smile_vol(p, z, w: float) -> np.ndarray:
     return atm + skew * z + k_call * z * z + 2.0 * (k_put - k_call) * w * w * sigmoid_h(z / w)
 
 
+def smile_slope(p, z, w: float) -> np.ndarray:
+    """d sigma / dz, using H'(x) = x Phi(x) + phi(x) - phi(0)."""
+    _, skew, k_put, k_call = p
+    z = np.asarray(z, dtype=float)
+    if w <= 0.0:
+        return skew + 2.0 * k_put * np.maximum(z, 0.0) - 2.0 * k_call * np.maximum(-z, 0.0)
+    x = z / w
+    return skew + 2.0 * k_call * z + 2.0 * (k_put - k_call) * w * (x * norm.cdf(x) + norm.pdf(x) - _PHI0)
+
+
 class DeltaSmileModel:
     n_params = 4
 

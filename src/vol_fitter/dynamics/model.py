@@ -37,8 +37,8 @@ def z_move(forward_from: float, forward_to: float, atm: float, T: float) -> floa
 
 
 def predict(params, u: float, c: DynamicsCoefs) -> tuple[float, float, float, float]:
-    """(atm, skew, kappa_put, kappa_call) after a forward move u, from the pre-move params."""
-    atm, skew, k_put, k_call = (float(v) for v in params)
+    """(atm, skew, kappa_put, kappa_call) after a forward move u, from the pre-move params (scalars or arrays)."""
+    atm, skew, k_put, k_call = params
     return (
         atm + c.lam_a * skew * u + c.del_a * u * u,
         skew + c.lam_s * (k_put + k_call) * u,
