@@ -8,6 +8,7 @@ put and a call at the same strike. Uses the name's latest snapshot and its group
 Usage:
     python scripts/plot_delta_vd.py                                   # .N225, Jan-27 and Jun-27
     python scripts/plot_delta_vd.py --name .N225 --months 2027-01 2027-06 --out delta_vd.png
+    python scripts/plot_delta_vd.py --sticky-delta                    # all coefficients 0: the sticky-delta delta
 """
 from __future__ import annotations
 
@@ -84,6 +85,7 @@ def main() -> None:
     ap.add_argument("--name", default=".N225")
     ap.add_argument("--months", nargs="+", default=["2027-01", "2027-06"], help="expiry months, YYYY-MM")
     ap.add_argument("--out", type=Path, default=Path("delta_vd.png"))
+    ap.add_argument("--sticky-delta", action="store_true", help="ignore the stored coefficients, use all 0")
     args = ap.parse_args()
 
     repo = VolFitterRepository(build_engine())
@@ -97,6 +99,8 @@ def main() -> None:
     dyn = repo.fetch_current_dynamics().set_index("group_name")
     group = rec.group_name if rec.group_name in dyn.index else ALL_GROUPS
     coefs = DynamicsCoefs.from_mapping(dyn.loc[group])
+    if args.sticky_delta:
+        group, coefs = "sticky delta", DynamicsCoefs()
     print(f"{args.name} snapshot {ts}, coefficients: {group} {coefs}")
 
     panels = {}
