@@ -226,3 +226,29 @@ app_settings = Table(
     Column("key", String(64), primary_key=True),
     Column("value", String(255)),
 )
+
+# ---- Excel contract (vol_fitter.db.excel_contract) ----
+# Reference data (xl_ref_*) the SnM workbook needs to rebuild business-day T and pick curves, written by
+# scripts/publish_excel_contract.py from pricing/business_time.py. Read only through the xl_* views.
+xl_ref_zone_map = Table(
+    "xl_ref_zone_map",
+    metadata,
+    Column("timezone", String(64), primary_key=True),
+    Column("calendar", String(16), nullable=False),   # exchange_calendars code, or "weekdays"
+    Column("ccy", String(3)),                         # option currency of names listed in that zone
+)
+
+xl_ref_calendars = Table(
+    "xl_ref_calendars",
+    metadata,
+    Column("calendar", String(16), primary_key=True),
+    Column("sessions_per_year", DOUBLE, nullable=False),
+    Column("last_session", Date),                     # Mon-Fri is counted past this date
+)
+
+xl_ref_holidays = Table(
+    "xl_ref_holidays",
+    metadata,
+    Column("calendar", String(16), primary_key=True),
+    Column("holiday_date", Date, primary_key=True),   # a weekday that is not a trading session
+)
