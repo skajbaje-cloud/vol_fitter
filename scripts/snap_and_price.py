@@ -33,12 +33,14 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--underlying", default=DEFAULT_UNDERLYING)
     parser.add_argument("--chain-ric", default=None, help="only needed the first time this name is used")
+    parser.add_argument("--source", choices=["lseg", "ibkr", "ibkr_then_lseg"], default=None,
+                        help="override the name's data source for this run")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
     try:
-        run_snapshot(VolFitterRepository(build_engine()), args.underlying, args.chain_ric)
+        run_snapshot(VolFitterRepository(build_engine()), args.underlying, args.chain_ric, args.source)
     except UnregisteredNameError as exc:
         raise SystemExit(str(exc))

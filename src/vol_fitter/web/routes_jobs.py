@@ -22,7 +22,7 @@ def run_snapshots(
     missing = [n for n in dict.fromkeys(req.names) if n not in known]
     if missing:
         raise HTTPException(status_code=400, detail=f"Register these names first: {', '.join(missing)}.")
-    return [job_out(jobs.submit_snapshot(n)) for n in dict.fromkeys(req.names)]
+    return [job_out(jobs.submit_snapshot(n, source=req.source)) for n in dict.fromkeys(req.names)]
 
 
 @router.get("/jobs", response_model=list[JobOut])

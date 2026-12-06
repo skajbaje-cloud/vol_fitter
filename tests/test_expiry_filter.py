@@ -65,6 +65,6 @@ def test_filter_frame_uses_market():
 
 
 def test_empty_filter_fails_before_touching_lseg():
-    svc = SnapshotService(client=None, universe_cache=_Cache(_universe(N225)), underlying=".N225", expiry_filter="monthly")
+    svc = SnapshotService(source=None, universe_cache=_Cache(_universe(N225)), underlying=".N225", expiry_filter="monthly")
     with pytest.raises(EmptySnapshotError, match="kept 0 of 4 listed expiries"):
         svc.snap()

@@ -13,6 +13,8 @@ from vol_fitter.logging_setup import get_logger
 from vol_fitter.snapshot.lseg_client import LsegClient
 from vol_fitter.snapshot.models import ChainCheck
 from vol_fitter.snapshot.name_lookup import ric_root
+from vol_fitter.snapshot.sources.base import NameSpec
+from vol_fitter.snapshot.sources.lseg import LsegSource
 from vol_fitter.snapshot.universe_cache import UniverseCache
 
 logger = get_logger(__name__)
@@ -24,7 +26,7 @@ class ChainChecker:
 
     def check(self, name: str, chain_ric: str) -> ChainCheck:
         t0 = time.time()
-        universe = UniverseCache(self.client, chain_ric, name=name).load()
+        universe = UniverseCache(LsegSource(self.client), NameSpec(name=name, chain_ric=chain_ric)).load()
         return summarise(name, chain_ric, universe, time.time() - t0)
 
 

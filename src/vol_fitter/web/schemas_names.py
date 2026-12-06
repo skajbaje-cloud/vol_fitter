@@ -14,6 +14,18 @@ CHAIN_PATTERN = r"^[A-Za-z0-9.^=_\-#*+:]{1,64}$"
 
 Ric = Field(pattern=RIC_PATTERN)
 ExpiryFilter = Literal["all", "monthly"]
+DataSource = Literal["lseg", "ibkr", "ibkr_then_lseg"]
+
+
+class IbContract(BaseModel):
+    """IBKR underlying and where its options are listed (snapshot/ib_mapping.py)."""
+    symbol: str = Field(min_length=1, max_length=32)
+    secType: Literal["STK", "IND"]
+    exchange: str = Field(min_length=1, max_length=16)
+    currency: str = Field(min_length=3, max_length=3)
+    primaryExchange: str | None = Field(default=None, max_length=16)
+    opt_exchange: str = Field(min_length=1, max_length=16)
+    trading_classes: list[str] | None = Field(default=None, max_length=8)
 
 
 @lru_cache(maxsize=1)
@@ -40,6 +52,9 @@ class NameOut(BaseModel):
     expiry_filter: ExpiryFilter = "all"
     timezone: str | None = None
     last_snapshot_ts: datetime | None = None
+    data_source: DataSource | None = None            # None = the server default (config.DATA_SOURCE)
+    ib_contract: IbContract | None = None            # as stored; None = use the suggestion
+    ib_contract_effective: IbContract | None = None  # what an IBKR snapshot would use (stored, else suggested)
 
 
 class NameIn(BaseModel):
@@ -50,6 +65,8 @@ class NameIn(BaseModel):
     expiry_filter: ExpiryFilter = "all"
     active: bool = True
     timezone: TimeZone = None
+    data_source: DataSource | None = None
+    ib_contract: IbContract | None = None
 
 
 class NamePatch(BaseModel):
@@ -59,6 +76,8 @@ class NamePatch(BaseModel):
     expiry_filter: ExpiryFilter | None = None
     active: bool | None = None
     timezone: TimeZone = None
+    data_source: DataSource | None = None   # send null to go back to the server default
+    ib_contract: IbContract | None = None   # send null to go back to the suggestion
 
 
 class LookupRequest(BaseModel):

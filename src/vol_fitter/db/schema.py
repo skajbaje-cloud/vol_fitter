@@ -42,6 +42,8 @@ names = Table(
     Column("timezone", String(64)),          # IANA zone the schedule's local times are in; NULL = never fires
     Column("created_ts", DateTime),
     Column("deleted_ts", DateTime),          # soft delete: hidden everywhere, data kept; re-registering revives it
+    Column("data_source", String(16)),       # lseg | ibkr | ibkr_then_lseg; NULL = config.DATA_SOURCE
+    Column("ib_contract", String(255)),      # IBKR spec as JSON (snapshot/ib_mapping.py); NULL = suggested from the RIC
 )
 
 snapshots = Table(
@@ -54,6 +56,10 @@ snapshots = Table(
     Column("window_size", Integer),
     Column("snap_duration_sec", DOUBLE),
     Column("status", String(16)),
+    Column("source", String(8)),             # lseg | ibkr (NULL = lseg, before sources existed)
+    Column("quote_delay_sec", Integer),      # delayed data: snapshot_ts = market time = wall clock - this
+    Column("two_sided_share", DOUBLE),       # share of the strike window quoted on both sides
+    Column("fallback_reason", String(255)),  # why an earlier source in the order was passed over
     UniqueConstraint("name_id", "snapshot_ts", name="uq_snapshots_name_ts"),
 )
 
@@ -70,6 +76,7 @@ raw_quotes = Table(
     Column("is_call", Boolean),
     Column("bid", DOUBLE),
     Column("ask", DOUBLE),
+    Column("batch_no", SmallInteger),        # request batch (snapshot_batches); NULL before batching existed
     Column("bid_iv", DOUBLE),
     Column("ask_iv", DOUBLE),
     Column("bid_delta", DOUBLE),
@@ -99,6 +106,7 @@ maturity_params = Table(
     Column("n_strikes_df", Integer),
     Column("forward_fit_resid", DOUBLE),
     Column("df_fit_resid", DOUBLE),
+    Column("batch_spot", DOUBLE),              # spot in the batch that holds the expiry's near-the-money strikes
     # Per-expiry smile fit (bidask_fit + DeltaSmileModel); NULL until fitted.
     Column("sigma_atm", DOUBLE),
     Column("skew", DOUBLE),
@@ -225,4 +233,58 @@ app_settings = Table(
     metadata,
     Column("key", String(64), primary_key=True),
     Column("value", String(255)),
+)
+
+
+# ---- request batches and the carry snap (docs/plans/ibkr_source_plan.md) ----
+
+snapshot_batches = Table(
+    "snapshot_batches",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("name_id", Integer, ForeignKey("names.name_id"), nullable=False),
+    Column("snapshot_ts", DateTime, nullable=False),
+    Column("batch_no", SmallInteger, nullable=False),   # 0 = carry snap, 1.. = window batches in the order taken
+    Column("kind", String(8)),                          # carry | window
+    Column("wall_ts", DateTime),
+    Column("effective_ts", DateTime),                   # market time the quotes show
+    Column("spot", DOUBLE),
+    Column("n_contracts", Integer),
+    Column("n_two_sided", Integer),
+    UniqueConstraint("name_id", "snapshot_ts", "batch_no", name="uq_snapshot_batches_name_ts_no"),
+)
+
+# The carry snap's bid/ask: call/put pairs near the money across expiries, all from one moment. Input to carry_rlhf.
+carry_quotes = Table(
+    "carry_quotes",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("name_id", Integer, ForeignKey("names.name_id"), nullable=False),
+    Column("snapshot_ts", DateTime, nullable=False),
+    Column("instrument", String(32), nullable=False),
+    Column("strike", DOUBLE),
+    Column("expiry_date", Date),
+    Column("T", DOUBLE),
+    Column("is_call", Boolean),
+    Column("bid", DOUBLE),
+    Column("ask", DOUBLE),
+    UniqueConstraint("name_id", "snapshot_ts", "instrument", name="uq_carry_quotes_name_ts_instrument"),
+)
+
+# Forward per expiry from the carry snap (pricing/carry_forward.py), against the carry snap's spot.
+carry_maturities = Table(
+    "carry_maturities",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("name_id", Integer, ForeignKey("names.name_id"), nullable=False),
+    Column("snapshot_ts", DateTime, nullable=False),
+    Column("expiry_date", Date, nullable=False),
+    Column("T", DOUBLE),
+    Column("spot", DOUBLE),
+    Column("forward", DOUBLE),
+    Column("discount_factor", DOUBLE),
+    Column("df_source", String(8)),                     # window (DF from the window fit) | carry (fitted here)
+    Column("n_pairs", Integer),
+    Column("forward_resid", DOUBLE),
+    UniqueConstraint("name_id", "snapshot_ts", "expiry_date", name="uq_carry_maturities_name_ts_expiry"),
 )

@@ -1,10 +1,15 @@
 import type { ReactNode } from "react";
 import { CHAIN_RE } from "../lib/names";
 import { allZones, offsetLabel, tzAbbr } from "../lib/tz";
-import type { ChainCandidate, ExpiryFilter } from "../types";
+import type { ChainCandidate, DataSource, ExpiryFilter } from "../types";
 import { Seg } from "./Seg";
 
-export interface NameDraft { chain: string; display_name: string; group_name: string; expiry_filter: ExpiryFilter; timezone: string }
+export interface NameDraft {
+  chain: string; display_name: string; group_name: string; expiry_filter: ExpiryFilter; timezone: string;
+  data_source?: DataSource | "";   // registered names only; "" = server default
+  ib_contract?: string;            // JSON text; "" = use the suggestion
+  ib_suggested?: string;           // shown as the placeholder
+}
 
 export interface CheckView { busy: boolean; text: string; warn?: boolean }
 
@@ -17,6 +22,23 @@ interface Props {
   onChange: (d: NameDraft) => void;
   onCheck: () => void;
   actions: ReactNode;
+}
+
+const SOURCE_OPTIONS = [
+  { value: "" as const, label: "Default" },
+  { value: "lseg" as const, label: "LSEG" },
+  { value: "ibkr" as const, label: "IBKR" },
+  { value: "ibkr_then_lseg" as const, label: "IBKR → LSEG" },
+];
+
+/** The IBKR spec typed in, or why it can't be used ("" = empty, use the suggestion). */
+export function parseContract(text: string): { ok: boolean; value: object | null } {
+  if (!text.trim()) return { ok: true, value: null };
+  try {
+    const v = JSON.parse(text);
+    const ok = !!v && typeof v === "object" && ["symbol", "secType", "exchange", "currency", "opt_exchange"].every((k) => v[k]);
+    return { ok, value: ok ? v : null };
+  } catch { return { ok: false, value: null }; }
 }
 
 const EXPIRY_OPTIONS = [
@@ -72,6 +94,16 @@ export function NameEditor({ id, value, candidates, groups, check, onChange, onC
           <span className={zoneOk ? "muted" : "warn-text"}>{zoneHint}</span></label>
         <div className="field"><span className="field-label">Expiries</span>
           <Seg label="Expiries" value={value.expiry_filter} options={EXPIRY_OPTIONS} onChange={(v) => set({ expiry_filter: v })} /></div>
+        {value.data_source !== undefined && <>
+          <div className="field"><span className="field-label">Data source</span>
+            <Seg label="Data source" value={value.data_source} options={SOURCE_OPTIONS} onChange={(v) => set({ data_source: v })} /></div>
+          <label className="field ne-ib"><span className="field-label">IBKR contract (JSON)</span>
+            <textarea className="mono" rows={3} value={value.ib_contract ?? ""} placeholder={value.ib_suggested}
+              onChange={(e) => set({ ib_contract: e.target.value })} />
+            <span className={parseContract(value.ib_contract ?? "").ok ? "muted" : "warn-text"}>
+              {parseContract(value.ib_contract ?? "").ok ? "Empty uses the suggestion shown." : "Needs symbol, secType, exchange, currency, opt_exchange."}
+            </span></label>
+        </>}
         <div className="ne-actions">{actions}</div>
       </div>
     </div>

@@ -39,6 +39,31 @@ class SnapshotMeta:
     snap_duration_sec: float
     status: str = "ok"
     window_vol: float | None = None  # the realized vol used to size the std-dev window
+    source: str = "lseg"             # lseg | ibkr
+    quote_delay_sec: int = 0         # delayed data: snapshot_ts is the market time, wall clock minus this
+    two_sided_share: float | None = None   # share of the window quoted on both sides
+    fallback_reason: str | None = None     # why an earlier source in the order was passed over
+
+
+@dataclass(frozen=True)
+class BatchMeta:
+    """One request batch: every quote in it is from the same moment."""
+    batch_no: int                    # 0 = carry snap, 1.. = window batches in the order taken
+    kind: str                        # carry | window
+    wall_ts: datetime
+    effective_ts: datetime           # the market time the quotes show
+    spot: float | None
+    n_contracts: int
+    n_two_sided: int
+
+
+@dataclass(frozen=True)
+class SnapResult:
+    """One snapshot: the strike window, the carry snap, and how they were batched."""
+    quotes: "pd.DataFrame"           # window: instrument, strike, expiry_date, T, is_call, bid, ask, batch_no
+    carry: "pd.DataFrame"            # carry snap, same columns (batch_no 0)
+    batches: list[BatchMeta]
+    meta: SnapshotMeta
 
 
 @dataclass(frozen=True)

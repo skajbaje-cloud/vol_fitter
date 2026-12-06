@@ -6,7 +6,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 from vol_fitter.web.schemas_fits import FitSnapshotSummaryOut
-from vol_fitter.web.schemas_names import ChainCheckOut, NameLookupOut, NameOut  # noqa: F401  (re-exported)
+from vol_fitter.web.schemas_names import ChainCheckOut, DataSource, NameLookupOut, NameOut  # noqa: F401  (re-exported)
 
 
 class SmileQuotes(BaseModel):
@@ -56,6 +56,7 @@ class SmileOut(BaseModel):
 
 class SnapshotRunRequest(BaseModel):
     names: list[str] = Field(min_length=1, max_length=500)   # registered names, snapped in this order
+    source: DataSource | None = None   # overrides each name's data source for this run
 
 
 class JobOut(BaseModel):
@@ -75,6 +76,11 @@ class JobOut(BaseModel):
     n_quotes: int | None = None
     n_maturities: int | None = None
     duration_sec: float | None = None
+    source: str | None = None                    # kind == "snapshot": where the quotes came from
+    quote_delay_sec: int | None = None
+    fallback_reason: str | None = None
+    n_batches: int | None = None
+    n_carry_quotes: int | None = None
     lookup: list[NameLookupOut] | None = None    # kind == "lookup"
     check: ChainCheckOut | None = None           # kind == "check"
     fit: list[FitSnapshotSummaryOut] | None = None   # kind == "fit": one entry per snapshot fitted

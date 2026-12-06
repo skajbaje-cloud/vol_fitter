@@ -52,6 +52,40 @@ PUT_SD_WINDOW = (-4.0, 1.0)            # std-dev window around spot, puts
 # ETF, or index) -- used only to size the std-dev window, not for pricing.
 VOL_FIELD = "TR.Volatility40D"
 
+# ---- market data source (docs/plans/ibkr_source_plan.md) ----
+# "lseg" | "ibkr" | "ibkr_then_lseg" (IBKR first; the whole snapshot is re-taken from LSEG if IBKR can't connect,
+# errors, or fails the quality check). A name's names.data_source overrides this; a manual run can override both.
+DATA_SOURCES = ("lseg", "ibkr", "ibkr_then_lseg")
+DATA_SOURCE = os.environ.get("VOL_FITTER_DATA_SOURCE", "lseg")
+
+# IB Gateway / TWS connection. Ports: Gateway 4001 live / 4002 paper, TWS 7496 live / 7497 paper.
+IB_HOST = os.environ.get("VOL_FITTER_IB_HOST", "127.0.0.1")
+IB_PORT = int(os.environ.get("VOL_FITTER_IB_PORT", "4001"))
+IB_CLIENT_ID = int(os.environ.get("VOL_FITTER_IB_CLIENT_ID", "17"))
+IB_CONNECT_TIMEOUT_SEC = 6.0
+IB_MARKET_DATA_TYPE = int(os.environ.get("VOL_FITTER_IB_MARKET_DATA_TYPE", "3"))   # 1 live, 3 delayed (live if subscribed)
+# Simultaneous market data lines on the account. Every request batch is the underlying plus at most
+# IB_MAX_LINES - 1 options, so all of a batch's quotes are live at the same moment.
+IB_MAX_LINES = int(os.environ.get("VOL_FITTER_IB_MAX_LINES", "100"))
+IB_QUOTE_MIN_WAIT_SEC = 1.5            # a batch waits at least this long for quotes...
+IB_QUOTE_SETTLE_SEC = 1.0              # ...then stops once no new contract has quoted for this long...
+IB_QUOTE_MAX_WAIT_SEC = 8.0            # ...or at this limit, whichever comes first
+IB_DOWN_RETRY_MIN = 10                 # after IBKR fails to connect, skip it (straight to LSEG) for this long
+# Delayed quotes lag the market by the venue's delay; snapshot_ts is the market time (wall clock minus delay).
+IB_DELAY_MIN = {"SMART": 15, "CBOE": 15, "NASDAQ": 15, "HKFE": 15, "SEHK": 15, "EUREX": 15, "OSE.JPN": 20, "KSE": 20}
+IB_DELAY_MIN_DEFAULT = 15
+
+# Quality check a snapshot must pass before ibkr_then_lseg keeps it: share of the strike window quoted on both
+# sides. LSEG's share over 3 days to 2026-12-06: Asia single 0.68, US ETF 0.82, index 0.93, US single 0.95.
+QUALITY_MIN_TWO_SIDED = 0.5
+
+# ---- carry snap ----
+# One batch, taken first: the underlying plus call/put pairs at the strikes nearest spot across every snapped
+# expiry, all quoted at the same moment. Strikes per expiry = CARRY_SNAP_OPTIONS // (2 * n_expiries), at least 1
+# (5 expiries -> 9 strikes, 18 options each); with more than CARRY_SNAP_OPTIONS // 2 expiries the latest are left
+# out. Feeds carry_rlhf through carry_quotes / carry_maturities. Same rule for both sources, so their data matches.
+CARRY_SNAP_OPTIONS = IB_MAX_LINES - 1
+
 # ---- snapshot schedule ----
 # The scheduler thread runs inside the web server (uvicorn); VOL_FITTER_SCHEDULER=off disables it.
 SCHEDULER_ENABLED = os.environ.get("VOL_FITTER_SCHEDULER", "on").lower() not in ("0", "off", "false", "no")

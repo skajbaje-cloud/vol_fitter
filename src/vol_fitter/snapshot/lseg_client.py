@@ -6,11 +6,12 @@ import time
 import pandas as pd
 
 from vol_fitter.logging_setup import get_logger
+from vol_fitter.snapshot.sources.base import SourceUnavailableError
 
 logger = get_logger(__name__)
 
 
-class LsegUnavailableError(RuntimeError):
+class LsegUnavailableError(SourceUnavailableError):
     """The LSEG session couldn't be opened, so no request can be made."""
 
 

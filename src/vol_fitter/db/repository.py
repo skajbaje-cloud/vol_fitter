@@ -16,6 +16,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.engine import Engine
 
 from vol_fitter.db import schema
+from vol_fitter.db.carry_queries import CarryQueriesMixin
 from vol_fitter.db.dynamics_queries import DynamicsQueriesMixin
 from vol_fitter.db.fit_queries import FitQueriesMixin
 from vol_fitter.db.name_queries import NameQueriesMixin
@@ -27,7 +28,8 @@ logger = get_logger(__name__)
 
 
 
-class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixin, DynamicsQueriesMixin):
+class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixin, DynamicsQueriesMixin,
+                          CarryQueriesMixin):
     def __init__(self, engine: Engine):
         self.engine = engine
 
@@ -42,6 +44,10 @@ class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixi
             window_size=record.window_size,
             snap_duration_sec=record.snap_duration_sec,
             status=record.status,
+            source=record.source,
+            quote_delay_sec=record.quote_delay_sec,
+            two_sided_share=record.two_sided_share,
+            fallback_reason=record.fallback_reason,
         )
         update_cols = {
             c.name: stmt.inserted[c.name]

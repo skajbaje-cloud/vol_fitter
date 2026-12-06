@@ -21,6 +21,8 @@ def job_out(job: Job, registered: set[str] | None = None) -> JobOut:
     if job.kind == "snapshot":
         out.snapshot_ts, out.spot, out.window_vol = r.snapshot_ts, r.spot, r.window_vol
         out.window_size, out.n_quotes, out.n_maturities, out.duration_sec = r.window_size, r.n_quotes, r.n_maturities, r.duration_sec
+        out.source, out.quote_delay_sec, out.fallback_reason = r.source, r.quote_delay_sec, r.fallback_reason
+        out.n_batches, out.n_carry_quotes = r.n_batches, r.n_carry_quotes
     elif job.kind == "lookup":
         out.lookup = [NameLookupOut(**asdict(x), registered=x.ric in (registered or set()),
                                   timezone_guess=guess_timezone(x.ric)) for x in r]

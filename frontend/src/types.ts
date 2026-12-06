@@ -5,6 +5,19 @@ export type SeriesType = "bidask" | "mid" | "fitted";
 export type Route = "plots" | "lab" | "underlyings" | "logs";
 
 export type ExpiryFilter = "all" | "monthly";
+/** Where a name's snapshots come from; ibkr_then_lseg re-takes the snapshot from LSEG when IBKR can't deliver. */
+export type DataSource = "lseg" | "ibkr" | "ibkr_then_lseg";
+
+/** IBKR underlying and where its options are listed (snapshot/ib_mapping.py). */
+export interface IbContract {
+  symbol: string;
+  secType: "STK" | "IND";
+  exchange: string;
+  currency: string;
+  primaryExchange?: string | null;
+  opt_exchange: string;
+  trading_classes?: string[] | null;
+}
 
 export interface NameOut {
   name_id: number;
@@ -16,6 +29,9 @@ export interface NameOut {
   expiry_filter: ExpiryFilter;
   timezone: string | null;
   last_snapshot_ts: string | null;
+  data_source: DataSource | null;              // null = the server default
+  ib_contract: IbContract | null;              // as stored; null = the suggestion
+  ib_contract_effective: IbContract | null;    // what an IBKR snapshot would use
 }
 
 /** Fields sent when registering a new name. */
@@ -27,6 +43,8 @@ export interface NameIn {
   expiry_filter: ExpiryFilter;
   active: boolean;
   timezone: string | null;
+  data_source?: DataSource | null;
+  ib_contract?: IbContract | null;
 }
 
 export type NamePatch = Partial<Omit<NameIn, "name">>;
@@ -126,6 +144,11 @@ export interface JobOut {
   n_quotes: number | null;
   n_maturities: number | null;
   duration_sec: number | null;
+  source?: DataSource | null;            // snapshot jobs: where the quotes came from
+  quote_delay_sec?: number | null;
+  fallback_reason?: string | null;
+  n_batches?: number | null;
+  n_carry_quotes?: number | null;
   lookup: NameLookup[] | null;
   check: ChainCheck | null;
   fit: FitSnapshotSummary[] | null;

@@ -1,7 +1,7 @@
 [project]
 name = "vol_fitter"
 version = "0.1.0"
-description = "Delta-space implied vol surface fitter, fed by LSEG Workspace chain snapshots."
+description = "Delta-space implied vol surface fitter, fed by LSEG Workspace or IBKR chain snapshots."
 requires-python = ">=3.12"
 dependencies = [
     "lseg-data",
@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+ibkr = ["ib_async"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

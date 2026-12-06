@@ -6,7 +6,7 @@ import { hhmmIn, todayIn, tzAbbr, wallToInstant } from "../lib/tz";
 import { DAYS, type FitCoverage, type JobOut, type NameOut, type NamePatch, type ScheduleRow, type SeriesSpec } from "../types";
 import { BulkTimesRow } from "./BulkTimesRow";
 import { CoveragePill, FitDetail } from "./FitDetail";
-import { type CheckView, type NameDraft, NameEditor } from "./NameEditor";
+import { type CheckView, type NameDraft, NameEditor, parseContract } from "./NameEditor";
 import { TimeInput } from "./TimeInput";
 
 export interface TableProps {
@@ -143,7 +143,11 @@ export function UnderlyingsTable(p: TableProps) {
                   <td className="sel"><input type="checkbox" aria-label={`Select ${n.name}`} checked={p.selected.has(key)} onChange={() => p.onToggle(key)} /></td>
                   <td className="name">{n.name}{n.display_name && <div className="muted job-sub dname" title={n.display_name}>{n.display_name}</div>}</td>
                   <td><Toggle on={n.active} label={`${n.name} active`} onChange={(v) => p.onSaveName(n.name, { active: v })} /></td>
-                  <td><JobOr job={snapJob} verb="snapping">{short(n.last_snapshot_ts) ?? <span className="muted">never</span>}</JobOr></td>
+                  <td><JobOr job={snapJob} verb="snapping">{short(n.last_snapshot_ts) ?? <span className="muted">never</span>}
+                    {snapJob?.status === "done" && snapJob.source && (
+                      <div className={`job-sub ${snapJob.fallback_reason ? "warn-text" : "muted"}`} title={snapJob.fallback_reason ?? ""}>
+                        {snapJob.source.toUpperCase()}{snapJob.fallback_reason ? " (fallback)" : ""}
+                      </div>)}</JobOr></td>
                   <td><TimesCell name={n.name} r={p.schedule.get(n.name)} d={p.drafts[n.name]} onChange={(d) => p.onDraft(n.name, d)} /></td>
                   <td><JobOr job={fitJob} verb="fitting">{latest ? <CoveragePill c={latest} /> : <span className="muted">—</span>}</JobOr></td>
                   <td>{fmtPct(latest?.mean_pct_inside, 0)}</td>
@@ -186,9 +190,12 @@ function RegisteredEditor({ n, groups, checkView, onCheck, onSave }: {
   const initial: NameDraft = {
     chain: n.chain_ric ?? "", display_name: n.display_name ?? "", group_name: n.group_name ?? "",
     expiry_filter: n.expiry_filter, timezone: n.timezone ?? "",
+    data_source: n.data_source ?? "", ib_contract: n.ib_contract ? JSON.stringify(n.ib_contract) : "",
+    ib_suggested: n.ib_contract_effective ? JSON.stringify(n.ib_contract_effective) : "No IBKR mapping for this market",
   };
   const [d, setD] = useState<NameDraft>(initial);
   const [saving, setSaving] = useState(false);
+  const contract = parseContract(d.ib_contract ?? "");
   const dirty = JSON.stringify(d) !== JSON.stringify(initial);
   const save = async () => {
     setSaving(true);
@@ -196,13 +203,14 @@ function RegisteredEditor({ n, groups, checkView, onCheck, onSave }: {
       await onSave({
         chain_ric: d.chain, display_name: d.display_name || null, group_name: d.group_name || null,
         expiry_filter: d.expiry_filter, timezone: d.timezone || null,
+        data_source: d.data_source || null, ib_contract: contract.value as NamePatch["ib_contract"],
       });
     } catch { /* the page shows the error */ } finally { setSaving(false); }
   };
   return (
     <NameEditor id={`n-${n.name_id}`} value={d} groups={groups} onChange={setD}
       check={checkView(n.name, d.chain)} onCheck={() => onCheck(n.name, d.chain)}
-      actions={<button type="button" className="btn" onClick={save} disabled={saving || !dirty}>{saving ? "Saving…" : "Save details"}</button>} />
+      actions={<button type="button" className="btn" onClick={save} disabled={saving || !dirty || !contract.ok}>{saving ? "Saving…" : "Save details"}</button>} />
   );
 }
 

@@ -19,6 +19,8 @@ class NameRecord:
     group_name: str | None = None
     expiry_filter: str = "all"  # "all" | "monthly"
     timezone: str | None = None  # IANA zone for scheduled snap times
+    data_source: str | None = None  # lseg | ibkr | ibkr_then_lseg; None = config.DATA_SOURCE
+    ib_contract: str | None = None  # IBKR spec as JSON; None = suggested from the RIC
     name_id: int | None = None  # set when read back from the database, ignored on insert
 
 
@@ -31,3 +33,7 @@ class SnapshotRecord:
     window_size: int | None = None
     snap_duration_sec: float | None = None
     status: str = "ok"
+    source: str | None = "lseg"
+    quote_delay_sec: int | None = 0
+    two_sided_share: float | None = None
+    fallback_reason: str | None = None

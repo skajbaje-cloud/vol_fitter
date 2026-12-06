@@ -28,7 +28,7 @@ from vol_fitter.web.jobs import JobQueue, JobRunner
 logger = get_logger(__name__)
 
 DEFAULT_RUNNERS: dict[str, JobRunner] = {
-    "snapshot": lambda p: run_snapshot(get_repo(), p["name"], p.get("chain_ric")),
+    "snapshot": lambda p: run_snapshot(get_repo(), p["name"], p.get("chain_ric"), p.get("source")),
     "lookup": lambda p: run_lookup(p["rics"]),
     "check": lambda p: run_chain_check(p["name"], p["chain_ric"]),
     "fit": lambda p: run_fit_job(get_repo(), p["name"], p["mode"], p.get("snapshot_ts"), p.get("anchor", True)),

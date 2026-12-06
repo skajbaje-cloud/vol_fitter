@@ -39,3 +39,9 @@ class SnapshotRunResult:
     n_quotes: int
     n_maturities: int
     duration_sec: float
+    source: str = "lseg"
+    quote_delay_sec: int = 0
+    fallback_reason: str | None = None
+    n_batches: int = 1
+    n_carry_quotes: int = 0
+    n_carry_expiries: int = 0

@@ -50,8 +50,9 @@ class JobQueue:
         logger.info("queued %s job %d for %s", kind, job.id, name)
         return job
 
-    def submit_snapshot(self, name: str, chain_ric: str | None = None, origin: str = "manual") -> Job:
-        return self.submit("snapshot", name, {"name": name, "chain_ric": chain_ric}, origin=origin)
+    def submit_snapshot(self, name: str, chain_ric: str | None = None, origin: str = "manual",
+                        source: str | None = None) -> Job:
+        return self.submit("snapshot", name, {"name": name, "chain_ric": chain_ric, "source": source}, origin=origin)
 
     def has_live(self, kind: str, name: str) -> bool:
         """True if a job of this kind for this name is queued or running."""

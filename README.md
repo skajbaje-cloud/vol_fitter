@@ -17,13 +17,24 @@ python -m vol_fitter.db.init_db   REM creates the database + tables
 ```
 
 LSEG Workspace must be running and signed in for anything that snaps live
-quotes.
+quotes from LSEG.
+
+Quotes can also come from Interactive Brokers (`pip install -e .[ibkr]`, IB
+Gateway or TWS running with the API enabled). `VOL_FITTER_DATA_SOURCE` picks
+`lseg`, `ibkr` or `ibkr_then_lseg` (IBKR first, the whole snapshot re-taken from
+LSEG when IBKR can't connect, errors, or quotes less than half the window); each
+name can override it on the Underlyings page, and a run can override both. IBKR
+streams at most `VOL_FITTER_IB_MAX_LINES` contracts at once, so a snapshot is a
+carry snap (underlying + call/put pairs near the money across expiries, one
+batch, feeds carry_rlhf through `carry_quotes`/`carry_maturities`) followed by
+window batches that each carry the underlying. See `docs/plans/ibkr_source_plan.md`.
+After pulling this, run `python -m vol_fitter.db.init_db` once (adds columns and tables).
 
 ## Layout
 
 | Package | What it does |
 |---|---|
-| `vol_fitter.snapshot` | Point-in-time option chain snapshots from LSEG (universe cache, std-dev window, batching/retries). |
+| `vol_fitter.snapshot` | Point-in-time option chain snapshots from LSEG or IBKR (`sources/`), universe cache, std-dev window, carry snap and request batches, source fallback. |
 | `vol_fitter.pricing` | Per-maturity forward/discount-factor (robust LAD regression on put-call parity) and Black-76 price/implied-vol/Greeks (vectorized, Jäckel-style OTM reduction for the IV solve). |
 | `vol_fitter.db` | MySQL schema (`names`, `snapshots`, `raw_quotes`, `maturity_params`, `master_params`) and a thin SQLAlchemy Core repository. |
 | `vol_fitter.smile` | The per-expiry smile `sigma(z) = atm + skew·z + kappa_put·(z+)² + kappa_call·(z−)²`, `z = Φ⁻¹(forward call delta)`, and its input frame. |
@@ -38,6 +49,8 @@ quotes.
 |---|---|
 | `scripts/batch_probe.py` | Finds the largest `get_data` batch that works for a chain. Run once per chain. |
 | `scripts/snap_and_price.py` | Snaps a live chain, prices it (forwards, implied vol, Greeks), persists everything to MySQL. |
+| `scripts/ib_probe.py` | Takes the same snapshot through IBKR and LSEG for one name per venue and compares coverage, timing and mids. Writes nothing. |
+| `scripts/backfill_carry.py` | Fills `carry_quotes`/`carry_maturities` for snapshots taken before the carry snap existed. Dry run unless `--write`. |
 | `scripts/mask_bench.py` | Masking test bench: hides well-quoted wings, refits, and scores how well each fit method recovers them. Read-only. |
 
 ```

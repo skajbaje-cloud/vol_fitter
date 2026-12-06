@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from vol_fitter.db.models import NameRecord
 from vol_fitter.db.repository import VolFitterRepository
+from vol_fitter.snapshot.ib_mapping import dump_ib_contract, parse_ib_contract, resolve_ib_contract
 from vol_fitter.web.deps import get_job_queue, get_repo, require_name
 from vol_fitter.web.job_out import job_out
 from vol_fitter.web.jobs import JobQueue
@@ -25,8 +26,16 @@ def _out(r: NameRecord, last: dict[int, datetime]) -> NameOut:
     return NameOut(
         name_id=r.name_id, name=r.name, chain_ric=r.chain_ric, display_name=r.display_name, active=r.active,
         group_name=r.group_name, expiry_filter=r.expiry_filter, timezone=r.timezone,
-        last_snapshot_ts=last.get(r.name_id),
+        last_snapshot_ts=last.get(r.name_id), data_source=r.data_source,
+        ib_contract=parse_ib_contract(r.ib_contract), ib_contract_effective=resolve_ib_contract(r.name, r.ib_contract),
     )
+
+
+def _stored(fields: dict) -> dict:
+    """API fields -> name columns: the IBKR spec is stored as JSON text."""
+    if "ib_contract" in fields:
+        fields["ib_contract"] = dump_ib_contract(fields["ib_contract"])
+    return fields
 
 
 @router.get("", response_model=list[NameOut])
@@ -42,7 +51,7 @@ def register_names(body: list[NameIn], repo: VolFitterRepository = Depends(get_r
     if taken:
         raise HTTPException(status_code=409, detail=f"Already registered: {', '.join(taken)}.")
     for n in body:
-        repo.get_or_create_name_id(NameRecord(**n.model_dump()))
+        repo.get_or_create_name_id(NameRecord(**_stored(n.model_dump())))
     last = repo.last_snapshot_times()
     return [_out(repo.get_name(n.name), last) for n in body]
 
@@ -50,7 +59,7 @@ def register_names(body: list[NameIn], repo: VolFitterRepository = Depends(get_r
 @router.patch("/{name}", response_model=NameOut)
 def edit_name(name: str, patch: NamePatch, repo: VolFitterRepository = Depends(get_repo)) -> NameOut:
     require_name(repo, name)
-    record = repo.update_name(name, **patch.model_dump(exclude_unset=True))
+    record = repo.update_name(name, **_stored(patch.model_dump(exclude_unset=True)))
     return _out(record, repo.last_snapshot_times())
 
 

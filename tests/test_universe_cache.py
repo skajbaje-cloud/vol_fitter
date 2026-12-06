@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from vol_fitter.snapshot.sources.base import NameSpec
+from vol_fitter.snapshot.sources.lseg import LsegSource
 from vol_fitter.snapshot.universe_cache import UniverseCache
 
 _ROWS = pd.DataFrame({
@@ -24,7 +26,7 @@ class _FakeClient:
 
 
 def _cache(tmp_path, client):
-    return UniverseCache(client, "0#ABC*.U", name="ABC", cache_dir=tmp_path / "cache")
+    return UniverseCache(LsegSource(client), NameSpec(name="ABC", chain_ric="0#ABC*.U"), cache_dir=tmp_path / "cache")
 
 
 def test_build_creates_cache_dir_and_reuses_file(tmp_path):

@@ -1,8 +1,9 @@
 """Timestamped CSV cache of a chain's strike/expiry/put-call universe.
 
-Rebuilt from LSEG whenever missing or older than max_age_days; otherwise
-loaded straight from disk, since the universe (which strikes/expiries
-exist) changes far less often than prices do.
+Rebuilt from the market data source whenever missing or older than
+max_age_days; otherwise loaded straight from disk, since the universe (which
+strikes/expiries exist) changes far less often than prices do. Each source
+keeps its own files (instrument ids differ: RICs vs IBKR local symbols).
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ import pandas as pd
 from vol_fitter import config
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.pricing.business_time import market_today, year_fraction
-from vol_fitter.snapshot.lseg_client import LsegClient
+from vol_fitter.snapshot.sources.base import MarketDataSource, NameSpec
 
 logger = get_logger(__name__)
 
@@ -25,23 +26,19 @@ _TS_FMT = "%Y%m%d_%H%M"
 class UniverseCache:
     def __init__(
         self,
-        client: LsegClient,
-        chain_ric: str,
-        name: str,
-        cache_dir: Path = config.UNIVERSE_CACHE_DIR,
+        source: MarketDataSource,
+        spec: NameSpec,
+        cache_dir: Path | None = None,     # None = config.UNIVERSE_CACHE_DIR
         max_age_days: int = config.UNIVERSE_MAX_AGE_DAYS,
-        max_snap: int = config.MAX_SNAP,
-        timezone: str | None = None,       # exchange zone: picks the holiday calendar for T
     ):
-        self.client = client
-        self.chain_ric = chain_ric
-        self.name = name
-        self.cache_dir = cache_dir
+        self.source = source
+        self.spec = spec
+        self.name = spec.name
+        self.cache_dir = cache_dir or config.UNIVERSE_CACHE_DIR
         self.max_age = pd.Timedelta(days=max_age_days)
-        self.max_snap = max_snap
-        self.timezone = timezone
-        # Keyed by name and chain, so switching a name to a different chain never reuses the old universe.
-        self._safe_name = re.sub(r"[^A-Za-z0-9]+", "", f"{name}_{chain_ric}") or "universe"
+        self.timezone = spec.timezone      # exchange zone: picks the holiday calendar for T
+        # Keyed by source, name and listing, so switching a name's chain (or IBKR mapping) never reuses a universe.
+        self._safe_name = re.sub(r"[^A-Za-z0-9]+", "", source.universe_key(spec)) or "universe"
 
     def load(self) -> pd.DataFrame:
         path, ts = self._latest_file()
@@ -73,20 +70,13 @@ class UniverseCache:
         try:
             universe = pd.read_csv(path)
         except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
-            logger.warning("cached universe %s unreadable (%s); rebuilding from LSEG", path, exc)
+            logger.warning("cached universe %s unreadable (%s); rebuilding it", path, exc)
             return None
         logger.info("using cached universe %s (age %s)", path, age)
         return universe
 
     def _build(self) -> pd.DataFrame:
-        rics = self.client.expand_chain(self.chain_ric)
-        logger.info("downloading universe for %s: %d RICs", self.name, len(rics))
-        fields = ["STRIKE_PRC", "EXPIR_DATE", "PUTCALLIND", "UNDERLYING"]
-        frames = [
-            self.client.get_with_retry(rics[i : i + self.max_snap], fields)
-            for i in range(0, len(rics), self.max_snap)
-        ]
-        universe = pd.concat(frames, ignore_index=True).dropna(subset=["STRIKE_PRC", "EXPIR_DATE"])
+        universe = self.source.universe(self.spec)
 
         path = self.cache_dir / f"universe_{self._safe_name}_{pd.Timestamp.now():{_TS_FMT}}.csv"
         try:
