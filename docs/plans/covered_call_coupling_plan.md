@@ -363,5 +363,30 @@ below are diagnostic (binding accepted; steps 2–5 bind, step 6 passes).
   step-6 vol RMS 0.94, 1.32, 1.67. Clip multiple at `λ = 0.35`: step-6 RMS 1.60 (3 sd), 1.32 (4), 1.22 (5), 1.15 (6).
   The marginals now prefer short memory, and a wider clip fits a little better while still passing the guard.
 - Candidate next steps (not decided): let the kurtosis move with the skew in B so the NIG can steepen past
-  `|s| = 2.19` (e.g. hold `κ − 5s²/3` fixed), and give the conditional law more right tail (the call-wing miss).
+  `|s| = 2.19` (e.g. hold `κ − 5s²/3` fixed).
+
+### Conditional smiles and decision (2026-12-20)
+
+An HTML report (`out/coupling/NDX_20261219_041511/coupling_report.html`, not tracked) shows, for every pair of
+expiries, the smile of the later one seen at the earlier one as spot at the roll moves from its 1st to 99th
+percentile (4 000 nearest paths × 50 inner simulations, common inner draws). It compares linear, memory, A, B and A
+at `λ = 0` and `1`, against today's smile at the nearest tenor and against `vol_fitter.dynamics.predict` with the
+Index mark (id 7), the latter drawn only for `|u| ≤ 1` because its `u²` term blows up beyond that.
+
+Spot-vol slope near the money (vol pts of ATM vol per 1 % spot move at the roll, moves within ±6 %):
+
+| roll → expiry | linear | memory | A | B | A, `λ = 0` | A, `λ = 1` | measured (instantaneous) |
+|---|---|---|---|---|---|---|---|
+| 1 → 2 | −0.35 | −0.58 | −0.84 | −0.82 | −0.84 | −0.84 | −1.04 |
+| 2 → 3 | −0.13 | −0.16 | −0.66 | −0.62 | −0.60 | −0.70 | −0.70 |
+| 3 → 4 | −0.08 | −0.17 | −0.51 | −0.52 | −0.46 | −0.58 | −1.12 |
+| 4 → 5 | −0.06 | −0.26 | −0.44 | −0.45 | −0.40 | −0.50 | −1.16 |
+| 5 → 6 | −0.05 | −0.06 | −0.36 | −0.36 | −0.34 | −0.43 | −0.87 |
+| 1 → 6 | −0.09 | −0.17 | −0.32 | −0.29 | −0.22 | −0.66 | −0.50 |
+
+- A is close to the measured response at the first roll and fades at later ones; `λ` moves the long-horizon
+  response by a factor of 3 while the marginals only mildly prefer `λ = 0`. Treat `λ` as model risk: report
+  strategy values at `λ = 0, 0.35, 1`.
+- **Decision:** run A (fixed clip, `λ = 0.35`) is accepted for the covered-call work. The call-wing miss at the
+  longer expiries (1.4–3.3 pts low at 2027-06-17) is accepted as a known limit. B stays diagnostic only.
 
