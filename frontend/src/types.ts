@@ -2,7 +2,9 @@ export type XMode = "delta" | "z" | "strike" | "moneyness";
 /** How the lower Plots panel compares each series with the baseline. */
 export type Compare = "diff" | "ratio";
 export type SeriesType = "bidask" | "mid" | "fitted";
-export type Route = "plots" | "lab" | "underlyings" | "logs";
+export type Route = "plots" | "lab" | "coupling" | "underlyings" | "logs";
+
+export interface ReportOut { run: string; modified: string; size_kb: number }
 
 export type ExpiryFilter = "all" | "monthly";
 

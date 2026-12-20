@@ -351,3 +351,8 @@ input::placeholder { color: var(--text-muted); }
 .dyn-was { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 .num-input { width: 70px; padding: 5px 7px; font-size: 12px; }
 .dyn-table th.grp, .dyn-table td.grp { text-align: left; }
+
+/* ---- reports (Coupling tab): a full-height frame under the toolbar ---- */
+.report-panel { display: flex; flex-direction: column; height: calc(100vh - 46px); overflow: hidden; }
+.report-panel a.btn-secondary { text-decoration: none; display: inline-flex; align-items: center; }
+.report-frame { flex: 1; width: 100%; border: 0; border-radius: 0 0 var(--radius) var(--radius); background: var(--bg); }

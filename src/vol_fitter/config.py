@@ -38,6 +38,8 @@ LOG_LEVEL = os.environ.get("VOL_FITTER_LOG_LEVEL", "INFO")
 # ---- web ----
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST = Path(os.environ.get("VOL_FITTER_FRONTEND_DIST", _REPO_ROOT / "frontend" / "dist"))
+# Study outputs (gitignored); the console serves the HTML reports found under it.
+OUT_DIR = Path(os.environ.get("VOL_FITTER_OUT_DIR", _REPO_ROOT / "out"))
 
 # ---- snapshot hyperparameters ----
 MAX_SNAP = 4000                       # largest safe get_data batch (see scripts/batch_probe.py)
