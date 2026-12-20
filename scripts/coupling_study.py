@@ -1,12 +1,15 @@
 """Multi-expiry coupling study: fit the chain to one snapshot's monthly smiles, write the per-step table and plots.
 
 Model and method: docs/plans/covered_call_coupling_plan.md. Reads vol_fitter's latest ok fit; writes nothing
-to the database. Output: out/coupling/<name>_<snapshot>/steps.csv and PNGs.
+to the database. Output in out/coupling/<name>_<snapshot>/: steps.csv (per step), lambda_scan.csv (the outer
+search over the memory decay lambda), before_after.csv when --baseline is given, and PNGs.
 
 Usage:
     python scripts/coupling_study.py --underlying .NDX
     python scripts/coupling_study.py --underlying .NDX --snapshot-ts "2026-12-19 04:15:11" --n-expiries 6 --paths 200000
     python scripts/coupling_study.py --synthetic           # no database: a made-up NDX-like term structure
+    python scripts/coupling_study.py --lam 0.5             # fix lambda instead of fitting it
+    python scripts/coupling_study.py --baseline out/coupling/NDX_20261219_041511_linear_baseline.csv
 """
 from __future__ import annotations
 
@@ -20,8 +23,9 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vol_fitter.coupling import CouplingConfig, CouplingError, calibrate, marginal_from_smile, steps_table  # noqa: E402
-from vol_fitter.coupling.report import write_report  # noqa: E402
+from vol_fitter.coupling import (CouplingConfig, CouplingError, calibrate, marginal_from_smile,  # noqa: E402
+                                 steps_table, trials_table)
+from vol_fitter.coupling.report import plot_before_after, write_report  # noqa: E402
 from vol_fitter.snapshot.expiry_filter import filter_expiries  # noqa: E402
 
 OUT_ROOT = Path(__file__).resolve().parents[1] / "out" / "coupling"
@@ -85,6 +89,21 @@ def synthetic_rows(n: int) -> tuple[pd.Timestamp, pd.DataFrame]:
     return snap, pd.DataFrame(rows)
 
 
+def before_after(table: pd.DataFrame, baseline_csv: Path) -> pd.DataFrame:
+    """Per step: vol RMS / max and trimmed skew of Y_k, a baseline run's (step, vol_rmse_pts, vol_max_pts,
+    model_skew_trim) vs this one's."""
+    base = pd.read_csv(baseline_csv)
+    if list(base["step"]) != list(table["step"]):
+        raise CouplingError(f"baseline steps {list(base['step'])} differ from this run's {list(table['step'])}")
+    return pd.DataFrame({
+        "step": table["step"], "expiry": table["expiry"],
+        "vol_rmse_before": base["vol_rmse_pts"], "vol_rmse_after": table["vol_rmse_pts"],
+        "vol_max_before": base["vol_max_pts"], "vol_max_after": table["vol_max_pts"],
+        "mkt_skew_trim": table["mkt_skew_trim"],
+        "model_skew_before": base["model_skew_trim"], "model_skew_after": table["model_skew_trim"],
+    })
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--underlying", default=".NDX")
@@ -93,9 +112,15 @@ def main() -> None:
     parser.add_argument("--paths", type=int, default=CouplingConfig.n_paths)
     parser.add_argument("--seed", type=int, default=CouplingConfig.seed)
     parser.add_argument("--synthetic", action="store_true", help="made-up smiles, no database")
+    parser.add_argument("--lam", type=float, default=None, help="fix the memory decay lambda (default: fitted)")
+    parser.add_argument("--allow-mgf-binding", action="store_true",
+                        help="diagnostics only: accept fits where the largest sigma sits on the MGF bound a - b")
+    parser.add_argument("--baseline", type=Path, default=None,
+                        help="a previous run's per-step CSV to compare against (before/after table and plot)")
     args = parser.parse_args()
 
-    cfg = CouplingConfig(n_paths=args.paths, seed=args.seed)
+    cfg = CouplingConfig(n_paths=args.paths, seed=args.seed,
+                         mgf_bind_margin=None if args.allow_mgf_binding else CouplingConfig.mgf_bind_margin)
     if args.synthetic:
         snap, rows = synthetic_rows(args.n_expiries)
         name = "synthetic"
@@ -106,20 +131,36 @@ def main() -> None:
     marginals = [marginal_from_smile([r[p] for p in _PARAMS], float(r["T"]), float(r["forward"]),
                                      0.0 if pd.isna(r["smile_w"]) else float(r["smile_w"]), r["expiry_date"], cfg)
                  for _, r in rows.iterrows()]
-    result = calibrate(marginals, cfg)
+    result = calibrate(marginals, cfg, lam=args.lam)
 
     out_dir = OUT_ROOT / f"{name}_{snap:%Y%m%d_%H%M%S}"
     out_dir.mkdir(parents=True, exist_ok=True)
     table = steps_table(result)
     table.to_csv(out_dir / "steps.csv", index=False)
+    trials = trials_table(result)
+    if not trials.empty:
+        trials.to_csv(out_dir / "lambda_scan.csv", index=False)
     plots = write_report(result, out_dir)
+    compare = None
+    if args.baseline is not None:
+        compare = before_after(table, args.baseline)
+        compare.to_csv(out_dir / "before_after.csv", index=False)
+        plots.append(out_dir / "before_after.png")
+        plot_before_after(compare, plots[-1])
 
     with pd.option_context("display.width", 200, "display.max_columns", 30):
         print(f"\n{args.underlying if not args.synthetic else 'synthetic'} @ {snap}, {len(rows)} expiries, "
               f"{cfg.n_paths} paths; NIG shape s = {result.shape.s:.3f}, kappa = {result.shape.kappa:.3f} "
-              f"(W1 {result.shape_w1:.2e})\n")
-        print(table[["step", "expiry", "T", "tau", "mkt_atm_vol", "mkt_fwd_atm_vol", "v0", "beta", "cond_atm_vol",
-                     "w1", "vol_rmse_pts", "vol_max_pts", "status"]].to_string(index=False, float_format="%.5g"))
+              f"(W1 {result.shape_w1:.2e}); lambda = {result.lam:.4f}\n")
+        if not trials.empty:
+            print("lambda search (sum W1 and vol RMS per step, pts):")
+            print(trials.drop(columns="error").to_string(index=False, float_format="%.5g") + "\n")
+        print(table[["step", "expiry", "T", "tau", "mkt_atm_vol", "mkt_fwd_atm_vol", "v0", "c", "cond_atm_vol",
+                     "w1", "vol_rmse_pts", "vol_max_pts", "mkt_skew_trim", "model_skew_trim", "mgf_ratio", "status"]]
+              .to_string(index=False, float_format="%.5g"))
+        if compare is not None:
+            print(f"\nbefore ({args.baseline.name}) vs after:")
+            print(compare.to_string(index=False, float_format="%.4g"))
     print(f"\nwrote {out_dir / 'steps.csv'}")
     for p in plots:
         print(f"wrote {p}")

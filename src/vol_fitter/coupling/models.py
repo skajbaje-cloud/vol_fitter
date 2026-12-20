@@ -23,9 +23,13 @@ class CouplingConfig:
     shape_step: int = 1             # which expiry's marginal sets the NIG skew/kurtosis (1 = first)
     vol_z_max: float = 2.0          # model-vs-market smile error measured over |z| <= vol_z_max
     vol_z_points: int = 41
-    nm_xatol: float = 1e-4          # Nelder-Mead tolerances, in the scaled (v0, beta) coordinates
+    nm_xatol: float = 1e-4          # Nelder-Mead tolerances, in the scaled (v0, c) coordinates
     nm_fatol: float = 1e-8
     nm_maxiter: int = 400
+    lam_scan: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)   # coarse scan of the memory decay lambda
+    lam_xatol: float = 0.01         # bounded search for lambda around the best scan point
+    mgf_bind_margin: float | None = 0.01   # accepted fit raises if max sigma > (1 - margin)(a - b): the MGF guard
+                                           # binds. None switches the check off (diagnostics only)
 
 
 @dataclass(frozen=True)
@@ -80,22 +84,36 @@ class NigShape:
 
 @dataclass(frozen=True)
 class StepFit:
-    """One step k: Z_k | Z_{k-1} = z  ~  mu_k(z) + sqrt(v0 + beta (z - z_mean_prev)) eps."""
+    """One step k: Z_k | h_k = h  ~  mu_k(h) + sqrt(v0 exp(c (h - h_mean)) / h_norm) eps."""
     k: int
     expiry: date | None
     tau: float                      # T_k - T_{k-1}, in the fit's time measure
     v0: float                       # mean conditional variance (not annualised); NaN at step 1
-    beta: float                     # variance tilt per unit of Z_{k-1}; NaN at step 1
-    z_mean_prev: float              # E[Z_{k-1}] from the sample, the centring point
+    c: float                        # log-variance per unit of the memory state h_k; NaN at step 1
+    h_mean: float                   # E[h_k] over the paths, the centring point
+    h_norm: float                   # E[exp(c (h_k - h_mean))] over the paths
     w1: float                       # trimmed W1 of the model Y_k against the market
     vol_rmse: float                 # model-vs-market smile error over |z| <= vol_z_max, vol points
     vol_max: float
     status: str = "ok"
     n_evals: int = 0
+    mgf_ratio: float = float("nan") # max over paths of sigma_k / (a - b) at the accepted fit (1 = on the MGF bound)
 
     @property
     def cond_atm_vol(self) -> float:
+        """Annualised root of the average conditional variance v0."""
         return float(np.sqrt(self.v0 / self.tau)) if self.v0 > 0 else float("nan")
+
+
+@dataclass(frozen=True)
+class LambdaTrial:
+    """One inner calibration at a fixed memory decay lambda (the outer search's record)."""
+    lam: float
+    sum_w1: float                   # outer objective; inf if a step could not be fitted
+    w1: tuple[float, ...]           # per step k >= 2
+    vol_rmse: tuple[float, ...]
+    source: str                     # "scan" | "search"
+    error: str = ""
 
 
 @dataclass(frozen=True)
@@ -106,7 +124,10 @@ class CouplingResult:
     shape_w1: float                 # W1 of the NIG fit to the shape expiry's marginal (NaN if the shape was given)
     shape_loc: tuple[float, float]  # (mean, sd) of that fit: only for plotting, not used by the chain
     steps: tuple[StepFit, ...]
+    lam: float                      # memory decay: h_k = lam h_{k-1} + Z_{k-1}
     Y: np.ndarray                   # [N, n] cumulative log return against the forward, Y_k = ln(S_Tk / F_k)
+    H: np.ndarray                   # [N, n] memory state h_k each step was conditioned on (h_1 = 0)
+    trials: tuple[LambdaTrial, ...] = ()
 
     @property
     def Z(self) -> np.ndarray:

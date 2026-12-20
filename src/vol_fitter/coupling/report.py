@@ -8,15 +8,17 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
 
 from vol_fitter.coupling import chain, nig  # noqa: E402
+from vol_fitter.coupling.calibrate import trials_table  # noqa: E402
 from vol_fitter.coupling.marginals import model_smile_error  # noqa: E402
 from vol_fitter.coupling.models import CouplingResult  # noqa: E402
 
 COND_QUANTILES = (0.01, 0.10, 0.25, 0.50, 0.75, 0.90, 0.99)
 # diverging: down months orange, median gray, up months blue (dark = further out)
 COND_COLORS = ("#b4471b", "#f47230", "#f7a67e", "#8a8a8a", "#84b9f3", "#257de0", "#0f4a96")
-MARKET, MODEL = "#191919", "#257de0"
+MARKET, MODEL, BEFORE = "#191919", "#257de0", "#f47230"
 INK2, GRID = "#666666", "#e7e7e7"
 
 
@@ -33,37 +35,38 @@ def _style(ax) -> None:
 
 def plot_step(res: CouplingResult, k: int, path: Path) -> None:
     st, mg, shape = res.steps[k - 1], res.marginals[k - 1], res.shape
-    z_prev, y = res.Z[:, k - 2], res.Y[:, k - 1]
+    h, y = res.H[:, k - 1], res.Y[:, k - 1]
+    lam = res.lam
     fig = plt.figure(figsize=(16, 8.5), constrained_layout=True)
     gs = fig.add_gridspec(3, 3, height_ratios=[1, 1, 1])
     ax_d = fig.add_subplot(gs[:, 0])
     ax_v, ax_h = fig.add_subplot(gs[:2, 1]), fig.add_subplot(gs[2, 1])
     ax_s, ax_e = fig.add_subplot(gs[:2, 2]), fig.add_subplot(gs[2, 2])
 
-    zq = np.quantile(z_prev, COND_QUANTILES)
-    sig = chain.sigma_k(zq, st.v0, st.beta, st.z_mean_prev, shape, k)
+    hq = np.quantile(h, COND_QUANTILES)
+    sig = chain.sigma_k(hq, st.v0, st.c, st.h_mean, st.h_norm, shape, k)
     mu = chain.mu_k(sig, shape)
     x = np.linspace(mu.min() - 5 * sig.max(), mu.max() + 4 * sig.max(), 600)
-    for q, zz, s, m, c in zip(COND_QUANTILES, zq, sig, mu, COND_COLORS):
+    for q, hh, s, m, c in zip(COND_QUANTILES, hq, sig, mu, COND_COLORS):
         ax_d.plot(x, nig.pdf(shape, (x - m) / s) / s, color=c, linewidth=2,
-                  label=f"{q:>4.0%} z={zz:+.3f}  vol {s / np.sqrt(st.tau):.1%}")
+                  label=f"{q:>4.0%} h={hh:+.3f}  vol {s / np.sqrt(st.tau):.1%}")
     ax_d.set_xlabel(f"Z_{k} = ln(S_T{k}/S_T{k-1}) - ln(F{k}/F{k-1})")
     ax_d.set_ylabel("density")
-    ax_d.set_title(f"Z_{k} | Z_{k-1} = z\nat quantiles of Z_{k-1}", fontsize=10)
-    ax_d.legend(fontsize=8, frameon=False, loc="upper left", title="quantile of Z_prev", title_fontsize=8)
+    ax_d.set_title(f"Z_{k} | h_{k} = h\nat quantiles of h_{k} = {lam:.2f} h_{k-1} + Z_{k-1}", fontsize=10)
+    ax_d.legend(fontsize=8, frameon=False, loc="upper left", title=f"quantile of h_{k}", title_fontsize=8)
 
-    lo, hi = np.quantile(z_prev, [0.001, 0.999])
-    zz = np.linspace(lo, hi, 300)
-    ax_v.plot(zz, 100 * chain.sigma_k(zz, st.v0, st.beta, st.z_mean_prev, shape, k) / np.sqrt(st.tau),
+    lo, hi = np.quantile(h, [0.001, 0.999])
+    hh = np.linspace(lo, hi, 300)
+    ax_v.plot(hh, 100 * chain.sigma_k(hh, st.v0, st.c, st.h_mean, st.h_norm, shape, k) / np.sqrt(st.tau),
               color=MODEL, linewidth=2)
     ax_v.axhline(100 * st.cond_atm_vol, color=INK2, linewidth=1, linestyle=":")
     ax_v.set_ylabel("conditional vol (%, ann.)")
-    ax_v.set_title(f"sigma_{k}(z)/sqrt(tau)\nv0 = {st.v0:.3g}, beta = {st.beta:.3g}, "
-                   f"cond ATM vol {st.cond_atm_vol:.1%}", fontsize=10)
-    ax_h.hist(z_prev[(z_prev >= lo) & (z_prev <= hi)], bins=120, density=True, color="#b6d5f8", edgecolor="none")
+    ax_v.set_title(f"sigma_{k}(h)/sqrt(tau)\nv0 = {st.v0:.3g}, c = {st.c:.3g}, "
+                   f"mean cond vol {st.cond_atm_vol:.1%} (dotted)", fontsize=10)
+    ax_h.hist(h[(h >= lo) & (h <= hi)], bins=120, density=True, color="#b6d5f8", edgecolor="none")
     ax_h.set_xlim(ax_v.get_xlim())
-    ax_h.set_xlabel(f"z = Z_{k-1}")
-    ax_h.set_ylabel("density of Z_prev")
+    ax_h.set_xlabel(f"h = h_{k} (memory state, lambda = {lam:.3f})")
+    ax_h.set_ylabel(f"density of h_{k}")
 
     zs, mkt, model = model_smile_error(y, mg, res.config)
     ax_s.plot(zs, 100 * mkt, color=MARKET, linewidth=2, label="market")
@@ -108,10 +111,49 @@ def plot_shape(res: CouplingResult, path: Path) -> None:
     plt.close(fig)
 
 
+def plot_lambda_scan(trials: pd.DataFrame, lam: float, path: Path) -> None:
+    """Outer objective (sum of W1 over steps) against lambda, every trial of the scan and the search."""
+    ok = trials[np.isfinite(trials["sum_w1"])]
+    fig, ax = plt.subplots(figsize=(8, 4.5), constrained_layout=True)
+    ax.plot(ok["lam"], ok["sum_w1"], color=MODEL, linewidth=2, marker="o", markersize=5)
+    ax.axvline(lam, color=INK2, linewidth=1, linestyle=":")
+    ax.set_xlabel("lambda  (h_k = lambda h_{k-1} + Z_{k-1})")
+    ax.set_ylabel("sum over steps of W1")
+    ax.set_title(f"Memory decay: fitted lambda = {lam:.3f}", fontsize=10)
+    _style(ax)
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def plot_before_after(table: pd.DataFrame, path: Path) -> None:
+    """Per-step vol RMS and trimmed skew of Y_k: the linear previous-month law vs the exponential law with memory."""
+    fig, (ax_r, ax_k) = plt.subplots(1, 2, figsize=(13, 4.8), constrained_layout=True)
+    st = table["step"]
+    ax_r.plot(st, table["vol_rmse_before"], color=BEFORE, linewidth=2, marker="o", markersize=6, label="linear, previous month")
+    ax_r.plot(st, table["vol_rmse_after"], color=MODEL, linewidth=2, marker="o", markersize=6, label="exp law with memory")
+    ax_r.set_ylabel("vol RMS over |z| <= 2 (pts)")
+    ax_k.plot(st, table["mkt_skew_trim"], color=MARKET, linewidth=2, marker="o", markersize=6, label="market")
+    ax_k.plot(st, table["model_skew_before"], color=BEFORE, linewidth=2, marker="o", markersize=6, label="linear, previous month")
+    ax_k.plot(st, table["model_skew_after"], color=MODEL, linewidth=2, marker="o", markersize=6, label="exp law with memory")
+    ax_k.set_ylabel("skew of Y_k inside [0.5%, 99.5%]")
+    for ax in (ax_r, ax_k):
+        ax.set_xlabel("step k (expiry)")
+        ax.set_xticks(st)
+        ax.legend(frameon=False, fontsize=9)
+        _style(ax)
+    ax_r.set_title("Marginal fit error per step", fontsize=10)
+    ax_k.set_title("Skew of the cumulative return", fontsize=10)
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
 def write_report(res: CouplingResult, out_dir: Path) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = [out_dir / "shape_nig.png"]
     plot_shape(res, paths[0])
+    if res.trials:
+        paths.append(out_dir / "lambda_scan.png")
+        plot_lambda_scan(trials_table(res), res.lam, paths[-1])
     for k in range(2, len(res.steps) + 1):
         p = out_dir / f"step_{k:02d}.png"
         plot_step(res, k, p)
