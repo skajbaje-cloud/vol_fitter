@@ -11,3 +11,4 @@ universe_*.csv
 frontend/node_modules/
 frontend/dist/
 .claude/
+out/
