@@ -6,12 +6,12 @@ export type Route = "plots" | "lab" | "coupling" | "gpiq" | "underlyings" | "log
 
 export interface ReportOut { run: string; modified: string; size_kb: number }
 
-export interface SmileCurve { k: number[]; vol: number[] }
+export interface SmileCurve { k: number[]; z: number[]; vol: number[] }   // ln(K/F); Phi^-1(call delta)
 export interface GpiqExpiry {
   expiry: string; T: number; w: number;
   gpiq_params: number[]; ndx_params: number[];      // (sigma_atm, skew, kappa_put, kappa_call)
   gpiq_fit_rmse_pts: number | null; forward_check: number | null; gpiq_forward_ratio: number | null;
-  points: SmileCurve; gpiq_curve: SmileCurve; ndx_curve: SmileCurve;
+  points: SmileCurve; gpiq_curve: SmileCurve; ndx_curve: SmileCurve; ndx_model: SmileCurve | null;
 }
 export interface GpiqSurface { run: string; spot: number; nav0: number; assumptions: string[]; expiries: GpiqExpiry[] }
 

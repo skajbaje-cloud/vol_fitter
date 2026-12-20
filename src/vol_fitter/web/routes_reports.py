@@ -70,6 +70,7 @@ def coupling_report(run: str) -> FileResponse:
 
 class SmileCurve(BaseModel):
     k: list[float]                   # ln(K / F)
+    z: list[float]                   # Phi^-1(call delta) = d1 at the curve's own vol, as vol_fitter's smiles use
     vol: list[float]
 
 
@@ -84,7 +85,8 @@ class GpiqExpiry(BaseModel):
     gpiq_forward_ratio: float | None # E[NAV_T] / NAV_0
     points: SmileCurve               # implied vols of the simulated GPIQ prices
     gpiq_curve: SmileCurve           # the fitted smiles over |z| <= 2.5
-    ndx_curve: SmileCurve
+    ndx_curve: SmileCurve            # NDX market (vol_fitter's fit)
+    ndx_model: SmileCurve | None     # NDX implied by the simulated paths, at the market smile's strikes
 
 
 class GpiqSurface(BaseModel):
@@ -97,11 +99,27 @@ class GpiqSurface(BaseModel):
 
 def _curve(params, w: float, T: float) -> SmileCurve:
     k, vol = strike_of_z(params, CURVE_Z, w, T)
-    return SmileCurve(k=k.tolist(), vol=vol.tolist())
+    return SmileCurve(k=k.tolist(), z=CURVE_Z.tolist(), vol=vol.tolist())
+
+
+def _points(k, vol, T: float) -> SmileCurve:
+    """Vols at log-moneyness k, with z = d1 = (-k + vol^2 T / 2) / (vol sqrt T); non-finite vols dropped."""
+    k, vol = np.asarray(k, dtype=float), np.asarray(vol, dtype=float)
+    ok = np.isfinite(k) & np.isfinite(vol) & (vol > 0)
+    k, vol = k[ok], vol[ok]
+    return SmileCurve(k=k.tolist(), z=((-k + 0.5 * vol * vol * T) / (vol * np.sqrt(T))).tolist(), vol=vol.tolist())
 
 
 def _num(v) -> float | None:
     return None if v is None or not np.isfinite(v) else float(v)
+
+
+def _ndx_model(e: dict, z_grid) -> SmileCurve | None:
+    """The model's NDX vols (stored at the strikes k(z) of the market smile on z_grid), at their own z."""
+    if not z_grid or "ndx_model" not in e:
+        return None
+    k, _ = strike_of_z(e["ndx_params"], np.asarray(z_grid, dtype=float), e["w"], e["T"])
+    return _points(k, [np.nan if v is None else v for v in e["ndx_model"]], e["T"])
 
 
 @router.get("/gpiq", response_model=list[ReportOut])
@@ -125,6 +143,6 @@ def gpiq_surface(run: str) -> GpiqSurface:
             expiry=e["expiry"], T=e["T"], w=e["w"], gpiq_params=list(e["params"]), ndx_params=list(e["ndx_params"]),
             gpiq_fit_rmse_pts=_num(row.get("gpiq_fit_rmse_pts")), forward_check=_num(row.get("forward_check")),
             gpiq_forward_ratio=_num(row.get("gpiq_forward_ratio")),
-            points=SmileCurve(k=e["k"], vol=e["vol"]), gpiq_curve=_curve(e["params"], e["w"], e["T"]),
-            ndx_curve=_curve(e["ndx_params"], e["w"], e["T"])))
+            points=_points(e["k"], e["vol"], e["T"]), gpiq_curve=_curve(e["params"], e["w"], e["T"]),
+            ndx_curve=_curve(e["ndx_params"], e["w"], e["T"]), ndx_model=_ndx_model(e, d.get("z"))))
     return GpiqSurface(run=run, spot=d["spot"], nav0=d["nav0"], assumptions=d.get("assumptions", []), expiries=out)

@@ -1,9 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Plot, SERIES_COLORS, axis } from "../components/Plot";
-import { Seg } from "../components/Seg";
+import { Seg, X_OPTIONS } from "../components/Seg";
 import { fmtTs } from "../lib/format";
-import type { GpiqSurface, ReportOut } from "../types";
+import { X_LABELS } from "../lib/smile";
+import { normCdf } from "../lib/zquad";
+import type { GpiqSurface, ReportOut, SmileCurve } from "../types";
+
+type GpiqX = "delta" | "z" | "moneyness";
+const AXES = X_OPTIONS.filter((o) => o.value !== "strike") as { value: GpiqX; label: string }[];
+
+/** Chart x as on the other tabs: 1 − call Δ (puts left), −z = Φ⁻¹(1 − call Δ), or K / F. */
+function xOf(c: SmileCurve, mode: GpiqX): number[] {
+  if (mode === "delta") return c.z.map((z) => 1 - normCdf(z));
+  if (mode === "z") return c.z.map((z) => -z);
+  return c.k.map((k) => Math.exp(k));
+}
+
+/** The model's NDX ATM vol: its smile at z = 0, interpolated. */
+function atmOf(c: SmileCurve | null): number | null {
+  if (!c || c.z.length < 2) return null;
+  const pts = c.z.map((z, i) => [z, c.vol[i]]).sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < pts.length; i++) {
+    const [z0, v0] = pts[i - 1], [z1, v1] = pts[i];
+    if (z0 <= 0 && z1 >= 0) return v0 + ((0 - z0) / (z1 - z0)) * (v1 - v0);
+  }
+  return null;
+}
 
 const GPIQ = SERIES_COLORS[0];
 const NDX = "#c3c2b7";
@@ -21,6 +44,7 @@ export function GpiqPage() {
   const [run, setRun] = useState("");
   const [surf, setSurf] = useState<GpiqSurface | null>(null);
   const [expiry, setExpiry] = useState("");
+  const [xMode, setXMode] = useState<GpiqX>("delta");
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -44,24 +68,30 @@ export function GpiqPage() {
   const ex = surf?.expiries.find((e) => e.expiry === expiry);
   const smile = useMemo(() => {
     if (!ex) return null;
-    const k = (c: { k: number[] }) => c.k.map((v) => 100 * v);
-    const v = (c: { vol: number[] }) => c.vol.map((x) => 100 * x);
-    const tip = "ln(K/F) %{x:.1f}%<br>vol %{y:.2f}%<extra>%{fullData.name}</extra>";
+    const v = (c: SmileCurve) => c.vol.map((x) => 100 * x);
+    const kf = (c: SmileCurve) => c.k.map((k) => Math.exp(k));
+    const tip = "x %{x:.3f} · K/F %{customdata:.3f}<br>vol %{y:.2f}%<extra>%{fullData.name}</extra>";
+    const trace = (c: SmileCurve, extra: Record<string, unknown>) =>
+      ({ x: xOf(c, xMode), y: v(c), customdata: kf(c), hovertemplate: tip, ...extra });
+    const data = [
+      trace(ex.ndx_curve, { name: "NDX market (vol_fitter fit)", mode: "lines", line: { color: NDX, width: 2 } }),
+      ...(ex.ndx_model ? [trace(ex.ndx_model, { name: "NDX model (coupling paths)", mode: "lines",
+        line: { color: NDX, width: 2, dash: "dash" } })] : []),
+      trace(ex.gpiq_curve, { name: "GPIQ (smile fitted to simulation)", mode: "lines", line: { color: GPIQ, width: 2 } }),
+      trace(ex.points, { name: "GPIQ, simulated prices", mode: "markers",
+        marker: { color: GPIQ, size: 6, opacity: 0.55, line: { color: "#1a1a19", width: 1 } } }),
+    ];
+    const xs = xOf(ex.ndx_curve, xMode);
     return {
-      data: [
-        { x: k(ex.ndx_curve), y: v(ex.ndx_curve), name: "NDX (vol_fitter fit)", mode: "lines", line: { color: NDX, width: 2 }, hovertemplate: tip },
-        { x: k(ex.gpiq_curve), y: v(ex.gpiq_curve), name: "GPIQ (smile fitted to simulation)", mode: "lines", line: { color: GPIQ, width: 2 }, hovertemplate: tip },
-        { x: k(ex.points), y: v(ex.points), name: "GPIQ, simulated prices", mode: "markers",
-          marker: { color: GPIQ, size: 6, opacity: 0.55, line: { color: "#1a1a19", width: 1 } }, hovertemplate: tip },
-      ],
+      data,
       layout: {
         margin: { l: 54, r: 12, t: 34, b: 44 },
-        xaxis: axis({ title: { text: "ln(K / F), %", font: { size: 11 } }, range: [Math.min(...k(ex.ndx_curve)), Math.max(...k(ex.ndx_curve))] }),
+        xaxis: axis({ title: { text: X_LABELS[xMode], font: { size: 11 } }, range: [Math.min(...xs), Math.max(...xs)] }),
         yaxis: axis({ title: { text: "implied vol, %", font: { size: 11 } } }),
         legend: { orientation: "h", x: 0, y: 1.1, yanchor: "bottom", font: { size: 11 } },
       },
     };
-  }, [ex]);
+  }, [ex, xMode]);
 
   const term = useMemo(() => {
     if (!surf) return null;
@@ -72,6 +102,8 @@ export function GpiqPage() {
       data: [
         { x: T, y: surf.expiries.map((e) => 100 * e.ndx_params[0]), customdata: names, name: "NDX", mode: "lines+markers",
           line: { color: NDX, width: 2 }, marker: { size: 8 }, hovertemplate: tip },
+        { x: T, y: surf.expiries.map((e) => { const a = atmOf(e.ndx_model); return a == null ? null : 100 * a; }), customdata: names,
+          name: "NDX model", mode: "lines+markers", line: { color: NDX, width: 2, dash: "dash" }, marker: { size: 6 }, hovertemplate: tip },
         { x: T, y: surf.expiries.map((e) => 100 * e.gpiq_params[0]), customdata: names, name: "GPIQ", mode: "lines+markers",
           line: { color: GPIQ, width: 2 }, marker: { size: 8 }, hovertemplate: tip },
       ],
@@ -112,6 +144,7 @@ export function GpiqPage() {
             <div className="names-bar">
               <Seg label="Expiry" value={expiry} onChange={setExpiry}
                 options={surf.expiries.map((e) => ({ value: e.expiry, label: e.expiry.slice(2) }))} />
+              <Seg label="x axis" value={xMode} onChange={setXMode} options={AXES} />
               {ex && <span className="muted mono">T {ex.T.toFixed(3)} · smile width {ex.w}</span>}
             </div>
             {smile && <div className="chart-box"><Plot data={smile.data} layout={smile.layout} height={440} /></div>}
