@@ -1,7 +1,8 @@
 """Calibration against 'market' marginals the model itself produced.
 
-What the marginals identify: with lambda known, (v0_k, c_k) come back closely, and so does beta_k with the
-state-dependent skew. lambda itself is only weakly identified by the trimmed W1 of the marginals (a true 0.6 is
+What the marginals identify: with lambda known, (v0_k, c_k) come back closely. beta_k (the state-dependent skew)
+only weakly: its sign comes back, but across seeds and up to 400k paths it scatters by about +-0.6 around the truth
+(the trimmed W1 is flat along beta, which trades off against c_k). lambda itself is only weakly identified by the trimmed W1 of the marginals (a true 0.6 is
 fitted near 0.2, a true 1.0 near 0.6; the true parameters do not minimise the objective on finite samples), so only
 its search mechanics and the lambda = 0 end are tested.
 """
@@ -15,7 +16,7 @@ from scipy.stats import norm
 
 from vol_fitter.coupling import (CouplingConfig, calibrate, chain, marginal_from_samples, marginal_from_smile, nig,
                                  trials_table)
-from vol_fitter.coupling.calibrate import first_step
+from vol_fitter.coupling.calibrate import first_step, reference_sd
 from vol_fitter.coupling.marginals import strike_of_z
 
 SHAPE = nig.shape_from_moments(-1.2, 4.0)
@@ -23,26 +24,34 @@ TAUS = (0.08, 0.09, 0.08, 0.085)
 V0 = (0.004, 0.0045, 0.004)
 C = (-4.0, -3.0, -3.5)
 BETA = (-1.5, -1.0, -1.2)
+VOL1 = 0.06 / np.sqrt(TAUS[0])                       # step 1's vol: the fixed state clip's reference
 
 
-def _truth(lam: float, beta=(0.0, 0.0, 0.0), n=600_000, seed=99):
+def _cfg(**kw):
+    return CouplingConfig(clip_vol=VOL1, **kw)
+
+
+def _truth(lam: float, beta=(0.0, 0.0, 0.0), n=600_000, seed=99, shape=SHAPE):
     rng = np.random.default_rng(seed)
-    z = 0.06 * nig.sample(SHAPE, rng, n)
+    z = 0.06 * nig.sample(shape, rng, n)
     z += -np.log(np.mean(np.exp(z)))                 # step 1 a martingale
+    sd_ref = reference_sd(np.cumsum(TAUS), VOL1, lam)
     ys, h = [z.copy()], np.zeros(n)
-    for v0, c, b in zip(V0, C, beta):
+    for k, (v0, c, b) in enumerate(zip(V0, C, beta), start=2):
         h = chain.next_memory(h, z, lam)
-        draws = chain.Draws(rng.random(n), SHAPE)
-        z = chain.propagate(chain.State.of(h, 0.001), draws, v0, c, b, SHAPE).z
+        draws = chain.Draws(rng.random(n), shape)
+        state = chain.State.of(h, half_width=CouplingConfig.h_clip_sd * sd_ref[k - 1])
+        z = chain.propagate(state, draws, v0, c, b, shape).z
         ys.append(ys[-1] + z)
     return [marginal_from_samples(y, t) for y, t in zip(ys, np.cumsum(TAUS))]
 
 
 def test_recovers_v0_and_c_at_known_lambda():
-    res = calibrate(_truth(0.6), CouplingConfig(n_paths=200_000, seed=5, lam=0.6), shape=SHAPE)
+    res = calibrate(_truth(0.6), _cfg(n_paths=200_000, seed=5, lam=0.6), shape=SHAPE)
     assert res.lam == 0.6 and not res.trials
     for st, v0, c in zip(res.steps[1:], V0, C):
         assert st.status == "ok" and st.beta == 0.0
+        assert st.h_lo == pytest.approx(st.h_mean - 4 * st.h_sd_ref) and 0 < st.clip_lo_frac < 0.05
         assert st.v0 == pytest.approx(v0, rel=0.05), f"step {st.k}"
         assert st.c == pytest.approx(c, rel=0.2), f"step {st.k}"
         assert st.w1 < 5e-4
@@ -51,19 +60,20 @@ def test_recovers_v0_and_c_at_known_lambda():
 
 
 def test_recovers_v0_c_and_beta_skew_at_known_lambda():
-    cfg = CouplingConfig(n_paths=200_000, seed=5, lam=0.6, skew_tilt=True)
-    res = calibrate(_truth(0.6, BETA), cfg, shape=SHAPE)
+    shape = nig.shape_from_moments(-1.2, 6.0)                      # room for the skew to move: |s| < 1.90
+    cfg = _cfg(n_paths=200_000, seed=5, lam=0.6, skew_tilt=True)
+    res = calibrate(_truth(0.6, BETA, shape=shape), cfg, shape=shape)
     for st, v0, c, b in zip(res.steps[1:], V0, C, BETA):
         assert st.status == "ok"
         assert st.v0 == pytest.approx(v0, rel=0.05), f"step {st.k}"
         assert st.c == pytest.approx(c, rel=0.25), f"step {st.k}"
-        assert st.beta < 0 and st.beta == pytest.approx(b, abs=0.5), f"step {st.k}"   # the weakest-identified
-        assert st.skew_ratio < 1.0 and st.s_lo < SHAPE.s < st.s_hi
+        assert st.beta < 0 and st.beta == pytest.approx(b, abs=1.0), f"step {st.k}"   # weakly identified
+        assert st.skew_ratio < 1.0 and st.s_lo < shape.s < st.s_hi
         assert st.w1 < 5e-4
 
 
 def test_lambda_search_at_the_previous_period_end():
-    res = calibrate(_truth(0.0, n=400_000), CouplingConfig(n_paths=100_000, seed=5, lam=None), shape=SHAPE)
+    res = calibrate(_truth(0.0, n=400_000), _cfg(n_paths=100_000, seed=5, lam=None), shape=SHAPE)
     trials = trials_table(res)
     assert set(CouplingConfig.lam_scan) <= set(trials["lam"])
     assert (trials["source"] == "search").any()
@@ -105,7 +115,7 @@ def test_flat_smiles_end_to_end():
 
 def test_mgf_guard_binding_at_the_fit_raises():
     # NDX-like skew with no cut and no clip: W1 pushes c until the most extreme path's sigma sits on a - b
-    cfg = CouplingConfig(n_paths=50_000, seed=3, lam=0.0, z1_cut=None, h_clip_q=None)
+    cfg = CouplingConfig(n_paths=50_000, seed=3, lam=0.0, z1_cut=None, h_clip_sd=None)
     with pytest.raises(chain.MgfDomainError, match="MGF guard binds"):
         calibrate(_ndx_like(cfg), cfg)
     allowed = replace(cfg, mgf_bind_margin=None)                                   # diagnostics: accepted, labelled

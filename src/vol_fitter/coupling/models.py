@@ -34,8 +34,12 @@ class CouplingConfig:
                                            # None switches the check off (diagnostics only)
     z1_cut: float | None = 4.0      # step 1 drawn from the market law of Y_1 conditioned on |z| <= z1_cut
                                     # (z = Phi^-1(call delta)), shifted back to E[e^Y_1] = 1. None: no cut
-    h_clip_q: float | None = 0.001  # variance (and skew) law sees h_k clipped at its q / 1 - q quantiles over the
-                                    # paths. None: no clip
+    h_clip_sd: float | None = 4.0   # variance (and skew) law sees h_k clipped at E h_k -/+ h_clip_sd sd_ref(h_k), with
+                                    # sd_ref^2 = clip_vol^2 sum_j lambda^(2(k-1-j)) tau_j (independent past returns at
+                                    # one vol). None: no fixed clip
+    clip_vol: float | None = None   # that vol; None: the first expiry's ATM vol parameter
+    h_clip_q: float | None = None   # alternative: clip at the q / 1 - q quantiles of the simulated h_k (drifts out
+                                    # with the chain's own tail; superseded). None: off
     skew_tilt: bool = False         # conditional skew s_k(h) = s0 + beta_k (clip(h) - E h_k), beta_k fitted per step
     skew_grid_points: int = 41      # skew nodes of the per-path quantile table (only with skew_tilt)
 
@@ -113,6 +117,9 @@ class StepFit:
     s_lo: float = float("nan")      # range of the conditional skew s_k(h) over the paths
     s_hi: float = float("nan")
     skew_ratio: float = float("nan")  # max |s_k(h)| / sqrt(3 kappa / 5) (1 = on the NIG admissibility bound)
+    h_sd_ref: float = float("nan")  # the reference sd of h_k the fixed clip is a multiple of
+    clip_lo_frac: float = 0.0       # share of paths clipped at h_lo / at h_hi
+    clip_hi_frac: float = 0.0
 
     @property
     def cond_atm_vol(self) -> float:

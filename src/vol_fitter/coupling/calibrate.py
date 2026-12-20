@@ -124,8 +124,27 @@ def _fit_step(k: int, y_prev, state: chain.State, draws: chain.Draws, marg: Mark
     fit = StepFit(k=k, expiry=marg.expiry, tau=marg.T - prev.T, v0=v0, c=c, h_mean=state.h_mean, h_norm=d.h_norm,
                   w1=dist, vol_rmse=rmse, vol_max=vmax, status=status, n_evals=int(res.nfev), mgf_ratio=mgf_r,
                   beta=beta, h_lo=state.lo, h_hi=state.hi, s_lo=float(s_path.min()), s_hi=float(s_path.max()),
-                  skew_ratio=skew_r)
+                  skew_ratio=skew_r, clip_lo_frac=state.clipped[0], clip_hi_frac=state.clipped[1])
     return fit, d.z
+
+
+def reference_sd(T, vol: float, lam: float) -> np.ndarray:
+    """sd_ref(h_k), k = 1..n, for expiries T: the memory state's sd if past returns were independent at one vol,
+    Var h_k = lambda^2 Var h_{k-1} + vol^2 tau_{k-1}, h_1 = 0."""
+    tau = np.diff(np.asarray(T, dtype=float), prepend=0.0)
+    var = np.zeros(len(tau))
+    for k in range(1, len(tau)):
+        var[k] = lam * lam * var[k - 1] + vol * vol * tau[k - 1]
+    return np.sqrt(var)
+
+
+def clip_vol(marginals, cfg: CouplingConfig) -> float:
+    """The vol behind the fixed state clip: cfg.clip_vol, else the first expiry's ATM vol parameter."""
+    if cfg.clip_vol is not None:
+        return cfg.clip_vol
+    if marginals[0].smile is None:
+        raise CouplingError("the fixed state clip needs cfg.clip_vol when the first marginal has no smile")
+    return float(marginals[0].smile[0])
 
 
 def fit_chain(marginals: tuple[MarketMarginal, ...], shape: NigShape, u1: np.ndarray, us: list[np.ndarray],
@@ -133,6 +152,8 @@ def fit_chain(marginals: tuple[MarketMarginal, ...], shape: NigShape, u1: np.nda
     """Inner calibration at a fixed lambda on the given uniforms: (steps, Y, H, z1 shift, z1 mass)."""
     n, N = len(marginals), len(u1)
     first = marginals[0]
+    sd_ref = (reference_sd([m.T for m in marginals], clip_vol(marginals, cfg), lam) if cfg.h_clip_sd is not None
+              else np.full(n, np.nan))
     Y, H = np.empty((N, n)), np.zeros((N, n))
     Y[:, 0], shift, mass = first_step(first, u1, cfg)
     idx, u = trimmed_index(N, cfg.u_lo)
@@ -143,9 +164,11 @@ def fit_chain(marginals: tuple[MarketMarginal, ...], shape: NigShape, u1: np.nda
     z = Y[:, 0]
     for k in range(2, n + 1):
         H[:, k - 1] = chain.next_memory(H[:, k - 2], z, lam)
-        state = chain.State.of(H[:, k - 1], cfg.h_clip_q)
+        half = cfg.h_clip_sd * sd_ref[k - 1] if cfg.h_clip_sd is not None else None
+        state = chain.State.of(H[:, k - 1], cfg.h_clip_q, half)
         draws = chain.Draws(us[k - 2], shape, cfg.skew_grid_points)   # the skew table is built only if used
         fit, z = _fit_step(k, Y[:, k - 2], state, draws, marginals[k - 1], marginals[k - 2], shape, cfg)
+        fit = replace(fit, h_sd_ref=float(sd_ref[k - 1]))
         Y[:, k - 1] = Y[:, k - 2] + z
         steps.append(fit)
     return tuple(steps), Y, H, shift, mass
@@ -227,7 +250,8 @@ def steps_table(result: CouplingResult):
             "mkt_atm_vol": mg.smile[0] if mg.smile else np.nan, "lam": result.lam,
             "skew_tilt": result.config.skew_tilt, "v0": st.v0, "c": st.c, "beta_skew": st.beta,
             "cond_atm_vol": st.cond_atm_vol, "h_mean": st.h_mean, "h_norm": st.h_norm, "h_lo": st.h_lo,
-            "h_hi": st.h_hi, "s_lo": st.s_lo, "s_hi": st.s_hi,
+            "h_hi": st.h_hi, "h_sd_ref": st.h_sd_ref, "clip_lo_frac": st.clip_lo_frac,
+            "clip_hi_frac": st.clip_hi_frac, "s_lo": st.s_lo, "s_hi": st.s_hi,
             "w1": st.w1, "vol_rmse_pts": st.vol_rmse, "vol_max_pts": st.vol_max, "mgf_ratio": st.mgf_ratio,
             "skew_ratio": st.skew_ratio,
             "mkt_skew_trim": float(skew(mg.quantile(u))), "model_skew_trim": float(skew(np.sort(result.Y[:, j])[idx])),

@@ -1,7 +1,7 @@
 """One step of the chain: Z_k = mu_k(h) + sigma_k(h) eps_k given the memory state h_k of the path.
 
   h_k = lambda h_{k-1} + Z_{k-1},  h_1 = 0      (lambda = 0: the previous period only; 1: the return since today)
-  x = clip(h_k, h_lo, h_hi)                     (h_lo, h_hi: quantiles of h_k over the paths; the laws only)
+  x = clip(h_k, h_lo, h_hi)                     (h_lo, h_hi = E h_k -/+ m sd_ref(h_k); the laws only)
   sigma_k^2(h) = v0 exp(c (x - hbar)) / E[exp(c (x - hbar))],   hbar = E[h_k]    (v0: average conditional variance)
   s_k(h) = s0 + beta (x - hbar)                 (beta = 0: the fixed first-expiry skew)
   eps_k = Q_{s_k(h)}(U_k), U_k uniform, Q_s the standardised NIG(s, kappa0) quantile
@@ -46,10 +46,24 @@ class State:
     hi: float
 
     @classmethod
-    def of(cls, h, clip_q: float | None = None) -> "State":
+    def of(cls, h, clip_q: float | None = None, half_width: float | None = None) -> "State":
+        """No clip; or at E[h] -/+ half_width (fixed); or at the clip_q / 1 - clip_q quantiles of these h."""
         h = np.asarray(h, dtype=float)
-        lo, hi = (-np.inf, np.inf) if clip_q is None else (float(v) for v in np.quantile(h, [clip_q, 1.0 - clip_q]))
-        return cls(h=h, x=np.clip(h, lo, hi), h_mean=float(np.mean(h)), lo=lo, hi=hi)
+        h_mean = float(np.mean(h))
+        if half_width is not None and clip_q is not None:
+            raise CouplingError("clip the state either at fixed levels or at quantiles, not both")
+        if half_width is not None:
+            lo, hi = h_mean - half_width, h_mean + half_width
+        elif clip_q is not None:
+            lo, hi = (float(v) for v in np.quantile(h, [clip_q, 1.0 - clip_q]))
+        else:
+            lo, hi = -np.inf, np.inf
+        return cls(h=h, x=np.clip(h, lo, hi), h_mean=h_mean, lo=lo, hi=hi)
+
+    @property
+    def clipped(self) -> tuple[float, float]:
+        """Share of paths clipped at (lo, hi)."""
+        return float(np.mean(self.h < self.lo)), float(np.mean(self.h > self.hi))
 
     def at(self, h) -> np.ndarray:
         """x for other values of h (plots, the conditional call), with this step's clip."""

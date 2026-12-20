@@ -140,7 +140,11 @@ def main() -> None:
     parser.add_argument("--search-lam", action="store_true", help="fit lambda instead (scan + bounded search)")
     parser.add_argument("--lam-sensitivity", default="0,1", help="variant A refitted at these lambdas ('' for none)")
     parser.add_argument("--z1-cut", type=float, default=CouplingConfig.z1_cut, help="step 1 on |z| <= cut; <= 0: no cut")
-    parser.add_argument("--h-clip-q", type=float, default=CouplingConfig.h_clip_q, help="state clip quantile; <= 0: none")
+    parser.add_argument("--h-clip-sd", type=float, default=CouplingConfig.h_clip_sd,
+                        help="clip the state at E h -/+ this many reference sds (from the first ATM vol); <= 0: none")
+    parser.add_argument("--h-clip-q", type=float, default=0.0, help="clip at quantiles of h instead (superseded); 0: off")
+    parser.add_argument("--clip-sd-sensitivity", default="",
+                        help="variant A refitted at these clip multiples, e.g. 3,5,6 ('' for none)")
     parser.add_argument("--allow-mgf-binding", action="store_true",
                         help="diagnostics only: accept fits where a guard binds (labelled in the status column)")
     parser.add_argument("--baseline", action="append", default=[], metavar="NAME=CSV",
@@ -149,6 +153,7 @@ def main() -> None:
 
     cfg = CouplingConfig(n_paths=args.paths, seed=args.seed, lam=None if args.search_lam else args.lam,
                          z1_cut=args.z1_cut if args.z1_cut > 0 else None,
+                         h_clip_sd=args.h_clip_sd if args.h_clip_sd > 0 else None,
                          h_clip_q=args.h_clip_q if args.h_clip_q > 0 else None,
                          mgf_bind_margin=None if args.allow_mgf_binding else CouplingConfig.mgf_bind_margin)
     if args.synthetic:
@@ -164,7 +169,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"\n{args.underlying if not args.synthetic else 'synthetic'} @ {snap}, {len(rows)} expiries, "
           f"{cfg.n_paths} paths, lambda {'fitted' if cfg.lam is None else cfg.lam}, z1 cut {cfg.z1_cut}, "
-          f"h clip q {cfg.h_clip_q}, {'diagnostic (guards may bind)' if args.allow_mgf_binding else 'strict'}")
+          f"h clip {cfg.h_clip_sd} sd_ref" + (f" / q {cfg.h_clip_q}" if cfg.h_clip_q else "") + f", {'diagnostic (guards may bind)' if args.allow_mgf_binding else 'strict'}")
 
     tag = "_diagnostic" if args.allow_mgf_binding else ""      # binding fits never pass for strict output
     results, tables, plots, failed = {}, {}, [], None
@@ -189,7 +194,7 @@ def main() -> None:
             print(f"\nrun {variant}: lambda {res.lam:.4f}; NIG s0 = {res.shape.s:.3f}, kappa0 = {res.shape.kappa:.3f}; "
                   f"step 1 keeps {res.z1_mass:.6f} of the market mass, shift {res.z1_shift:.3e}")
             print(tables[variant][["step", "expiry", "tau", "mkt_fwd_atm_vol", "v0", "c", "beta_skew", "cond_atm_vol",
-                                   "h_lo", "h_hi", "s_lo", "s_hi", "w1", "vol_rmse_pts", "vol_max_pts", "mkt_skew_trim",
+                                   "h_sd_ref", "h_lo", "h_hi", "clip_lo_frac", "s_lo", "s_hi", "w1", "vol_rmse_pts", "vol_max_pts", "mkt_skew_trim",
                                    "model_skew_trim", "mgf_ratio", "skew_ratio", "status"]]
                   .to_string(index=False, float_format="%.4g"))
 
@@ -199,15 +204,24 @@ def main() -> None:
         for lam in sens:
             try:
                 res = calibrate(marginals, replace(_variant_cfg(cfg, "A"), lam=lam))
-                rows_s.append({"lam": lam, "sum_w1": sum(st.w1 for st in res.steps[1:]),
+                rows_s.append({"lam": lam, "clip_sd": cfg.h_clip_sd, "sum_w1": sum(st.w1 for st in res.steps[1:]),
                                **{f"rmse_step{st.k}": st.vol_rmse for st in res.steps[1:]},
                                "binding_steps": " ".join(str(st.k) for st in res.steps[1:] if st.status != "ok"),
                                "error": ""})
             except CouplingError as exc:
-                rows_s.append({"lam": lam, "sum_w1": np.inf, "error": str(exc)})
+                rows_s.append({"lam": lam, "clip_sd": cfg.h_clip_sd, "sum_w1": np.inf, "error": str(exc)})
+        for m in [float(x) for x in args.clip_sd_sensitivity.split(",") if x.strip()]:
+            try:
+                res = calibrate(marginals, replace(_variant_cfg(cfg, "A"), h_clip_sd=m))
+                rows_s.append({"lam": res.lam, "clip_sd": m, "sum_w1": sum(st.w1 for st in res.steps[1:]),
+                               **{f"rmse_step{st.k}": st.vol_rmse for st in res.steps[1:]},
+                               "binding_steps": " ".join(str(st.k) for st in res.steps[1:] if st.status != "ok"),
+                               "error": ""})
+            except CouplingError as exc:
+                rows_s.append({"lam": cfg.lam, "clip_sd": m, "sum_w1": np.inf, "error": str(exc)})
         sens_df = pd.DataFrame(rows_s)
         sens_df.to_csv(out_dir / f"lam_sensitivity{tag}.csv", index=False)
-        print("\nrun A, lambda sensitivity:")
+        print("\nrun A, lambda (and clip multiple) sensitivity:")
         print(sens_df.to_string(index=False, float_format="%.4g", max_colwidth=160))
 
     baselines = {}

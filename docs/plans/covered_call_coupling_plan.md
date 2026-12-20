@@ -22,7 +22,7 @@ exact repricing of the marginals (martingale optimal transport), a batch over ma
 |---|---|
 | Expiries | Standard monthlies (`expiry_filter.py`, `"monthly"`). Keep weeklies possible: nothing may assume a one-month step |
 | Source surface | vol_fitter's own fit: `maturity_params` (forward, T, `sigma_atm, skew, kappa_put, kappa_call, smile_w`) |
-| Conditioning variable | A **memory state** `h_k = λ h_{k−1} + Z_{k−1}` of past log returns, one global `λ ∈ [0, 1]` (0: the previous period only, 1: the return since today), **fixed outside the fit** (default 0.35; the outer search is an option). The laws see `h_k` clipped at its 0.1 % / 99.9 % quantiles over the paths. Was: the previous period's return (the `λ = 0` case, with a linear variance law) |
+| Conditioning variable | A **memory state** `h_k = λ h_{k−1} + Z_{k−1}` of past log returns, one global `λ ∈ [0, 1]` (0: the previous period only, 1: the return since today), **fixed outside the fit** (default 0.35; the outer search is an option). The laws see `h_k` clipped at `E h_k ∓ 4 sd_ref(h_k)`, a fixed level set by the first expiry's ATM vol. Was: the previous period's return (the `λ = 0` case, with a linear variance law) |
 | Conditional mean | Dividends/carry don't change: the forward ratio is the conditional mean of the price ratio. Hard martingale constraint (below) |
 | Conditional shape | Parametric (NIG), excess kurtosis fixed at the first expiry's. Run A: the skew is fixed too, only the scale moves. Run B: the skew tilts with the state, `s_k(h) = s0 + β_k (clip(h) − E h_k)` |
 | Step 1 | The market law of `Y_1` conditioned on `\|z\| ≤ 4` (renormalised), shifted back to `E[e^{Y_1}] = 1` |
@@ -69,7 +69,7 @@ s_k(h) = s_0 + \beta_k\,(x - \mathbb E[h_k]), \qquad
 \mu_k(h) = -\ln M_{\varepsilon;\, s_k(h)}\bigl(\sigma_k(h)\bigr),
 $$
 
-with expectations over the simulated paths, `h_lo, h_hi` the 0.1 % / 99.9 % quantiles of `h_k` over the paths,
+with expectations over the simulated paths, `h_lo, h_hi = E[h_k] ∓ m · sd_ref(h_k)` (default `m = 4`),
 `U_k` uniform, `Q_s` the quantile of the standardised NIG (mean 0, variance 1) with skew `s` and excess kurtosis
 `κ0`, and `M_{ε;s}(u) = E[e^{uε}]` its moment generating function. `s_0, κ_0` are the first expiry's NIG fit.
 Run A has `β_k = 0`; run B fits it.
@@ -84,9 +84,19 @@ Run A has `β_k = 0`; run B fits it.
 - **Normalisation** by the sample mean of `e^{c_k(h_k − E[h_k])}` keeps `v_{0,k}` the average conditional
   variance ("the unconditional forward variance"); `c_k` is the log-variance change per unit of `h`.
   `c_k < 0` is the expected sign (a fall raises the next period's vol).
-- **Clip.** Only the variance and skew laws see `x`; 99.8 % of paths keep their own state, so their full
-  exponential response. The drift uses each path's own `σ_k` (and `s_k`), so the martingale is unchanged. The clip
-  points are quantiles of the *simulated* `h_k`, so they move out with the chain's own left tail (see *Findings*).
+- **Clip.** Only the variance and skew laws see `x`. The drift uses each path's own `σ_k` (and `s_k`), so the
+  martingale is unchanged. The clip is at **fixed** levels: `sd_ref(h_k)` is the state's sd if past returns were
+  independent at the first expiry's ATM vol parameter `σ_1`,
+
+  $$
+  \operatorname{sd}_{ref}(h_k)^2 = \sigma_1^2 \sum_{j=1}^{k-1} \lambda^{2(k-1-j)} \tau_j
+  \qquad(\text{recursively } v_k = \lambda^2 v_{k-1} + \sigma_1^2 \tau_{k-1}),
+  $$
+
+  so it does not move with the simulated tail (`clip_vol` overrides `σ_1`). On .NDX (`σ_1 = 19.6 %`, `λ = 0.35`),
+  `4 sd_ref` is 0.21–0.27 and clips 1.3–2.4 % of paths below and at most 0.2 % above. *Superseded:* clipping at the
+  0.1 % / 99.9 % quantiles of the simulated `h_k` failed, because the chain fattens its own left tail and the clip
+  moved out with it (see *Findings*); `h_clip_q` keeps it as an option.
 - **Positivity** is by construction; nothing to guard.
 - **Guards, per path.** NIG admissibility `|s_k(h)| < √(3κ0/5)` (2.19 on .NDX) and the MGF bound
   `σ_k(h) < a(s_k(h)) − b(s_k(h))`, else `E[e^{Z_k}]` is infinite. A trial that breaks either scores `+∞` in the
@@ -200,7 +210,7 @@ sums the whole path. So we simulate the paths month by month and read each `Y_k`
 
 | Module | Contents |
 |---|---|
-| `models.py` | Frozen dataclasses: `CouplingConfig` (N, seed, u_lo, z-grid, expiry_filter, `λ` or its scan, binding margin, `z1_cut`, `h_clip_q`, `skew_tilt`, skew nodes), `MarketMarginal` (expiry, T, F, k-grid, cdf, quantile fn), `NigShape` (s, κ, a, b, δ, m), `StepFit` (k, τ, v0, c, β, E[h_k], normaliser, clip, skew range, W1, vol_rmse, vol_max, max σ/(a−b), max \|s\|/bound, status), `LambdaTrial`, `CouplingResult` (`λ`, `Y`, `H`, trials, step-1 shift and mass) |
+| `models.py` | Frozen dataclasses: `CouplingConfig` (N, seed, u_lo, z-grid, expiry_filter, `λ` or its scan, binding margin, `z1_cut`, `h_clip_sd`, `clip_vol`, `h_clip_q`, `skew_tilt`, skew nodes), `MarketMarginal` (expiry, T, F, k-grid, cdf, quantile fn), `NigShape` (s, κ, a, b, δ, m), `StepFit` (k, τ, v0, c, β, E[h_k], normaliser, clip, skew range, W1, vol_rmse, vol_max, max σ/(a−b), max \|s\|/bound, status), `LambdaTrial`, `CouplingResult` (`λ`, `Y`, `H`, trials, step-1 shift and mass) |
 | `marginals.py` | smile params → `MarketMarginal` (steps 1–4 above) |
 | `nig.py` | `(s, κ) ↔ (a, b, δ, m)` (also per path in `s`), MGF and log-MGF, pdf, quantile, sampling; W1 fit of NIG to a `MarketMarginal` |
 | `chain.py` | memory update `h_k`, the clipped `State`, `sigma_k`, `skew_k`, `mu_k` with both guards, `Draws` (uniforms → `ε` at a per-path skew), one-step propagation |
@@ -209,7 +219,8 @@ sums the whole path. So we simulate the paths month by month and read each `Y_k`
 | `report.py` | the plots below (matplotlib, PNG to `out/coupling/<name>_<snapshot>/`) |
 
 Script: `scripts/coupling_study.py --underlying .NDX [--snapshot-ts …] [--n-expiries 6] [--paths 200000]
-[--variants A,B] [--lam 0.35 | --search-lam] [--lam-sensitivity 0,1] [--z1-cut 4] [--h-clip-q 0.001]
+[--variants A,B] [--lam 0.35 | --search-lam] [--lam-sensitivity 0,1] [--clip-sd-sensitivity 3,5,6] [--z1-cut 4]
+[--h-clip-sd 4 | --h-clip-q 0.001]
 [--baseline NAME=steps.csv …] [--allow-mgf-binding]`, reading the latest ok fit from the repository. Runs the
 variants in order; in strict mode a variant whose accepted fit has a binding guard stops the script there (later
 variants are not run) and prints where it binds. Writes per variant `<variant>_lam<λ>/steps.csv` and step plots,
@@ -238,15 +249,17 @@ vs each run's paths (output), against log-moneyness and against `z`, with the di
 - Flat smile → `marginals.py` gives the normal `N(−σ²T/2, σ²T)` to grid accuracy.
 - NIG: `(s, κ) → params → moments` round-trips; samples match moments; `M_ε` matches the sample mean of `e^{uε}`.
 - Memory: `h_2 = Z_1` for any `λ`; `λ = 0` and `λ = 1` give the previous and the cumulative return.
-- Clip: 0.2 % of paths clipped, centred on the unclipped mean; `σ_k` flat beyond the clip.
+- Clip: fixed at `E h ∓ half-width` (or at quantiles, not both); `σ_k` flat beyond it. `sd_ref` matches the
+  simulated state's sd for independent normal returns at that vol, for `λ = 0, ½, 1`.
 - Martingale: on simulated paths, mean of `e^{Z_k}` within each decile of `h_k` is 1 within MC error, with a fixed
   and with a state-dependent skew; `v_{0,k}` is the mean of `σ_k²` over the paths. Within a narrow bucket of `h`,
   the quantiles of `ε` are those of the NIG at the bucket's `s_k`.
 - Draw table: `β = 0` gives the fixed-shape draws exactly; between nodes it is within 5e-3 of the exact quantile.
 - Step 1: nothing beyond `|z| = 4`, a small shift, `E[e^{Z_1}] = 1`.
 - Recovery: build "market" marginals from the model itself (sample quantiles) with known `(λ, v0_k, c_k[, β_k])`,
-  recalibrate with `λ` known. `v0_k` (5 %) and `c_k` (20 %) come back; with the skew tilt, `v0_k` (5 %), `c_k`
-  (25 %) and `β_k` (sign, and within 0.5: the weakest-identified; fitted −1.75, −0.75, −1.59 for −1.5, −1.0, −1.2).
+  recalibrate with `λ` known. `v0_k` (5 %) and `c_k` (20 %) come back; with the skew tilt, `v0_k` (5 %) and `c_k`
+  (25 %) do, but `β_k` only weakly: its sign comes back, and across seeds and up to 400 000 paths it scatters by
+  about ±0.6 around the truth (−1.5, −1.0, −1.2 came back between −2.1 and −0.5). The test asks for the sign and ±1.
   `λ` itself is **not** recovered (see *Findings*); only the search mechanics and the `λ = 0` end are tested.
 - Guards: `κ ≤ 5s²/3` raises (including the `4/3 … 5/3` band) and a per-path skew past the bound raises;
   `σ ≥ a(s) − b(s)` raises; an accepted fit where the MGF guard binds raises (NDX-like synthetic smiles, no cut, no
@@ -320,6 +333,35 @@ variance reaches `(a − b)² = 3.15`, 290 times `v_{0,4}`. The diagnostic run (
   of a very skewed variance, dominated by the clipped tail.
 - `λ` sensitivity (diagnostic): `Σ W1` 0.0226 at `λ = 0`, 0.0225 at 1; vol RMS at step 6 1.18 (`λ = 0`), 1.42
   (0.35), 1.50 (1). All three bind from step 4.
-- Candidate fixes (not decided): clip at fixed levels rather than at quantiles of the simulated state (e.g. the
-  first marginal's `|z| ≤ 4` returns, or a fixed multiple of `sd(h_k)`); or bound the variance law itself.
+- Fix chosen: clip at a fixed multiple of a reference sd of `h_k` from the first ATM vol (below).
+
+**Run A, fixed clip (`4 sd_ref`), `λ = 0.35`: passes strict at every step.** `max σ/(a − b)` ≤ 0.16. B was then
+run, and **fails strict at step 2** on the other guard: NIG admissibility. W1 wants `β_k > 0` (+2.08 at step 2),
+i.e. a *steeper* negative skew after falls, and on the clipped low paths `s = −2.17` reaches the lowest skew node
+(0.995 of the bound `√(3κ0/5) = 2.19`). With the kurtosis fixed at 7.96, NIG cannot be more skewed. The B numbers
+below are diagnostic (binding accepted; steps 2–5 bind, step 6 passes).
+
+| step | `c_k` A | `c_k`, `β_k` B | vol RMS: linear / memory / A / B (pts) | max: memory / A / B | skew of `Y_k`: market / A / B |
+|---|---|---|---|---|---|
+| 2 | −8.30 | −7.81, +2.08 | 1.35 / 0.73 / 0.55 / 0.35 | 1.83 / 0.92 / 0.71 | −1.41 / −1.40 / −1.40 |
+| 3 | −9.13 | −8.45, +1.76 | 2.49 / 1.91 / 0.96 / 0.68 | 4.79 / 2.19 / 1.60 | −1.47 / −1.54 / −1.52 |
+| 4 | −9.73 | −9.50, +1.84 | 3.25 / 2.51 / 1.05 / 0.80 | 6.45 / 2.41 / 1.87 | −1.53 / −1.60 / −1.58 |
+| 5 | −11.16 | −10.66, +1.89 | 3.84 / 2.54 / 1.18 / 0.96 | 6.44 / 2.60 / 2.24 | −1.58 / −1.67 / −1.65 |
+| 6 | −9.82 | −9.64, +1.51 | 4.37 / 3.22 / 1.32 / 1.16 | 7.68 / 3.34 / 3.12 | −1.61 / −1.68 / −1.67 |
+
+- **The put wing now fits.** At the last expiry, A and B are within 0.4 pts of the market for `z > 0` (low
+  strikes). What is left, and what still grows with horizon in both A and B, is the **call wing**: for
+  `z < −1` the model is 1–4 pts too low at 2027-06-17, as the market smile curls up at high strikes (21 % at
+  `z = −2.5`) and the model's does not. NIG at `s = −1.74` has a thin right tail, and `c_k < 0` lowers the vol
+  after rallies, which thins it further.
+- **B adds a little,** mostly at the near steps (RMS 0.55 → 0.35 at step 2, 1.32 → 1.16 at step 6), and the sign
+  of `β_k` is stable across steps (+1.5 … +2.1): after a fall the conditional skew steepens, after a rally it
+  flattens (`s` from −2.17 to −1.30). Given how weakly the marginals identify `β` (see *Tests*), read the sign, not
+  the size.
+- **The skew of `Y_k` now overshoots slightly** (−1.68 vs −1.61 at step 6) where earlier versions undershot.
+- **`λ` and the clip multiple (run A, strict, all pass):** `Σ W1` 0.0134 at `λ = 0`, 0.0154 at 0.35, 0.0179 at 1;
+  step-6 vol RMS 0.94, 1.32, 1.67. Clip multiple at `λ = 0.35`: step-6 RMS 1.60 (3 sd), 1.32 (4), 1.22 (5), 1.15 (6).
+  The marginals now prefer short memory, and a wider clip fits a little better while still passing the guard.
+- Candidate next steps (not decided): let the kurtosis move with the skew in B so the NIG can steepen past
+  `|s| = 2.19` (e.g. hold `κ − 5s²/3` fixed), and give the conditional law more right tail (the call-wing miss).
 

@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from vol_fitter.coupling import StepFit, chain, nig
+from vol_fitter.coupling import CouplingError, StepFit, chain, nig
+from vol_fitter.coupling.calibrate import reference_sd
 from vol_fitter.coupling.conditional import conditional_call
 
 SHAPE = nig.shape_from_moments(-1.7, 8.0)
@@ -31,17 +32,35 @@ def test_memory_state():
 
 def test_state_clip():
     h = _returns(100_000)
-    st = chain.State.of(h, 0.001)
-    assert (st.lo, st.hi) == pytest.approx(tuple(np.quantile(h, [0.001, 0.999])))
-    assert np.mean(st.x != st.h) == pytest.approx(0.002, abs=1e-4)  # 99.8% of paths keep their own state
-    assert st.h_mean == pytest.approx(h.mean())                       # centred on the unclipped mean
-    assert chain.State.of(h).x is not None and np.all(chain.State.of(h).x == h)
+    st = chain.State.of(h, half_width=0.2)                            # fixed: E[h] -/+ 0.2
+    assert (st.lo, st.hi) == pytest.approx((h.mean() - 0.2, h.mean() + 0.2))
+    assert st.clipped == pytest.approx((np.mean(h < st.lo), np.mean(h > st.hi)))
+    assert st.clipped[0] > st.clipped[1]                              # negative skew: more clipped below
+    assert np.all(st.x[(h >= st.lo) & (h <= st.hi)] == h[(h >= st.lo) & (h <= st.hi)])
+    q = chain.State.of(h, clip_q=0.001)                               # the superseded quantile clip
+    assert (q.lo, q.hi) == pytest.approx(tuple(np.quantile(h, [0.001, 0.999])))
+    assert np.all(chain.State.of(h).x == h)
+    with pytest.raises(CouplingError):
+        chain.State.of(h, clip_q=0.001, half_width=0.2)
+
+
+def test_reference_sd_of_the_memory_state():
+    T = np.array([0.08, 0.16, 0.25])
+    assert reference_sd(T, 0.2, 0.0) == pytest.approx([0.0, 0.2 * np.sqrt(0.08), 0.2 * np.sqrt(0.08)])
+    assert reference_sd(T, 0.2, 1.0) == pytest.approx([0.0, 0.2 * np.sqrt(0.08), 0.2 * np.sqrt(0.16)])
+    lam = 0.5
+    assert reference_sd(T, 0.2, lam)[2] == pytest.approx(0.2 * np.sqrt(0.08 + lam ** 2 * 0.08))
+    # the simulated state's sd matches it for independent normal returns at that vol
+    rng = np.random.default_rng(4)
+    z = [0.2 * np.sqrt(t) * rng.standard_normal(400_000) for t in np.diff(T, prepend=0.0)]
+    h3 = chain.next_memory(chain.next_memory(np.zeros(400_000), z[0], lam), z[1], lam)
+    assert np.std(h3) == pytest.approx(reference_sd(T, 0.2, lam)[2], rel=0.01)
 
 
 @pytest.mark.parametrize("beta", [0.0, -2.0])
 def test_martingale_in_every_decile_of_the_memory_state(beta):
     h = chain.next_memory(_returns(seed=11), _returns(seed=21), 0.5)
-    state = chain.State.of(h, 0.001)
+    state = chain.State.of(h, half_width=0.2)
     draws = chain.Draws(np.random.default_rng(12).random(len(h)), SHAPE)
     d = chain.propagate(state, draws, 0.005, -4.0, beta, SHAPE)
     if beta:
@@ -55,7 +74,7 @@ def test_martingale_in_every_decile_of_the_memory_state(beta):
 def test_state_dependent_skew_is_the_conditional_skew():
     # paths in one narrow bucket of h: their eps follows the NIG with skew s0 + beta (x - hbar)
     h = _returns(1_000_000, seed=5)
-    state = chain.State.of(h, 0.001)
+    state = chain.State.of(h, half_width=0.2)
     draws = chain.Draws(np.random.default_rng(6).random(len(h)), SHAPE)
     d = chain.propagate(state, draws, 0.004, 0.0, -2.0, SHAPE)
     eps = (d.z - chain.mu_k(d.sig, d.s, SHAPE.kappa)) / d.sig
@@ -71,12 +90,12 @@ def test_state_dependent_skew_is_the_conditional_skew():
 
 def test_v0_is_the_average_conditional_variance():
     h = _returns(200_000)
-    state = chain.State.of(h, 0.001)
+    state = chain.State.of(h, half_width=0.24)
     h_norm = chain.normaliser(state.x, state.h_mean, -4.0)
     sig = chain.sigma_k(state.x, 0.005, -4.0, state.h_mean, h_norm)
     assert np.mean(sig ** 2) == pytest.approx(0.005, rel=1e-12)
     assert sig[np.argmin(h)] > sig[np.argmax(h)]                      # c < 0: vol up after a fall
-    assert sig[np.argmin(h)] == pytest.approx(sig[np.argsort(h)[150]])  # flat beyond the clip
+    assert state.clipped[0] > 0 and sig[np.argmin(h)] == pytest.approx(sig[h < state.lo].max())  # flat beyond it
     mu = chain.mu_k(sig, SHAPE.s, SHAPE.kappa)
     body = np.abs(h - state.h_mean) < 0.2                             # -sigma^2/2 is only the small-sigma limit
     assert np.all(mu < 0) and np.allclose(mu[body], -0.5 * sig[body] ** 2, rtol=0.2)
@@ -100,7 +119,7 @@ def test_admissibility_guard_raises():
     h = _returns(100_000)
     draws = chain.Draws(np.random.default_rng(2).random(len(h)), SHAPE)
     with pytest.raises(chain.SkewAdmissibilityError):                 # beta so steep the tails leave |s| < bound
-        chain.propagate(chain.State.of(h, 0.001), draws, 0.004, 0.0, 40.0, SHAPE)
+        chain.propagate(chain.State.of(h, half_width=0.24), draws, 0.004, 0.0, 40.0, SHAPE)
 
 
 def test_draw_table():
@@ -118,7 +137,7 @@ def test_draw_table():
 
 @pytest.mark.parametrize("beta", [0.0, -2.0])
 def test_conditional_call_matches_monte_carlo(beta):
-    state = chain.State.of(_returns(200_000, seed=31), 0.001)
+    state = chain.State.of(_returns(200_000, seed=31), half_width=0.24)
     h_norm = chain.normaliser(state.x, state.h_mean, -5.0)
     step = StepFit(k=2, expiry=None, tau=0.08, v0=0.005, c=-5.0, h_mean=state.h_mean, h_norm=h_norm,
                    w1=0.0, vol_rmse=0.0, vol_max=0.0, beta=beta, h_lo=state.lo, h_hi=state.hi)
