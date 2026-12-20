@@ -29,6 +29,7 @@ quotes.
 | `vol_fitter.smile` | The per-expiry smile `sigma(z) = atm + skew·z + kappa_put·(z+)² + kappa_call·(z−)²`, `z = Φ⁻¹(forward call delta)`, and its input frame. |
 | `vol_fitter.bidask_fit` | Fits any vol model inside bid-ask (exponential walls, outlier classification). Model-agnostic. |
 | `vol_fitter.joint_fit` | All expiries of an underlying in one objective: bid-ask walls per expiry, a term pull between adjacent expiries, and a 2σ band around yesterday's group median (started from that median). See `docs/plans/joint_fit_plan.md`. |
+| `vol_fitter.coupling` | Joint law of the underlying across monthly expiries from the fitted smiles: market marginals, NIG conditional steps with a martingale drift, per-step W1 calibration. See `docs/plans/covered_call_coupling_plan.md`. |
 | `vol_fitter.orchestration` | `run_snapshot()`: snap → price → persist one underlying; `run_fit()`: fit a stored snapshot (`method="joint"` by default, `"independent"` available). Shared by the CLI and the web console. |
 | `vol_fitter.web` | FastAPI app: REST API under `/api` plus the built frontend, on one port. |
 
@@ -38,6 +39,7 @@ quotes.
 |---|---|
 | `scripts/batch_probe.py` | Finds the largest `get_data` batch that works for a chain. Run once per chain. |
 | `scripts/snap_and_price.py` | Snaps a live chain, prices it (forwards, implied vol, Greeks), persists everything to MySQL. |
+| `scripts/coupling_study.py` | Fits the multi-expiry coupling to one snapshot's monthlies (variants A: fixed skew, B: state-dependent skew); per-step CSVs, run comparison and smile/surface plots under `out/coupling/`. Read-only. |
 | `scripts/mask_bench.py` | Masking test bench: hides well-quoted wings, refits, and scores how well each fit method recovers them. Read-only. |
 
 ```
