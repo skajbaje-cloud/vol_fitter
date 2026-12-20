@@ -1,6 +1,6 @@
 import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
-  SmileOut, SplineExpiry,
+  ReportOut, SmileOut, SplineExpiry,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -77,6 +77,8 @@ export const api = {
   /** Store these trial rows as their groups' current marks; returns the marks after saving. */
   saveDynamics: (rows: DynamicsRow[]) => post<DynamicsMark[]>("api/dynamics/save", { rows }),
   logs: () => request<string[]>("api/logs"),
+  couplingReports: () => request<ReportOut[]>("api/reports/coupling"),
+  couplingReportUrl: (run: string) => `api/reports/coupling/${enc(run)}`,
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
 };
