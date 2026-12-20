@@ -47,6 +47,16 @@ STARTING_LADDER = [                     # (notional weight, strike / spot today,
 N_SURFACE = 6                           # GPIQ expiries = the first six NDX monthlies
 LAM_MONTH = 0.35
 OUT_ROOT = Path(__file__).resolve().parents[1] / "out" / "gpiq"
+ASSUMPTIONS = [
+    "Test run with stand-in inputs, not the fund's actual holdings.",
+    "Starting ladder (notional as % of the index holding, strike as % of today's spot): 4.61% @ 100% to 2027-01-22, "
+    "5.45% @ 95% to 2027-01-15, 4.85% @ 97% to 2027-01-08, 8.20% @ 98% to 2026-12-28.",
+    "Each call rolls at its expiry into a call 28 days out, struck at 100% of spot then, same weight.",
+    "QQQ proxied by NDX (dividends reinvested at the yield implied by the forwards); no GPIQ distributions; fee 0.29%; "
+    "European options.",
+    "NDX paths: coupling run A fitted to the monthlies, each month split into NIG pieces at the fund's dates "
+    "(ATM variance linear in business time between monthlies).",
+]
 
 
 def spot_of(name: str, ts) -> float:
@@ -155,7 +165,7 @@ def main() -> None:
     summ.to_csv(out / "gpiq_surface_params.csv", index=False)
     pd.DataFrame(grid_out).to_csv(out / "gpiq_implied_vols.csv", index=False)
     (out / "gpiq_surface.json").write_text(json.dumps({"nav0": res.nav0, "spot": spot, "expiries": params_out,
-                                                        "z": zg.tolist()}, default=str))
+                                                        "z": zg.tolist(), "assumptions": ASSUMPTIONS}, default=str))
     print(summ.to_string(float_format=lambda v: f"{v:.4f}"))
     print("written", out)
 
