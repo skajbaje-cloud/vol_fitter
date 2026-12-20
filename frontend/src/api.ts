@@ -1,6 +1,6 @@
 import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
-  ReportOut, SmileOut, SplineExpiry,
+  GpiqSurface, ReportOut, SmileOut, SplineExpiry,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -79,6 +79,8 @@ export const api = {
   logs: () => request<string[]>("api/logs"),
   couplingReports: () => request<ReportOut[]>("api/reports/coupling"),
   couplingReportUrl: (run: string) => `api/reports/coupling/${enc(run)}`,
+  gpiqRuns: () => request<ReportOut[]>("api/reports/gpiq"),
+  gpiqSurface: (run: string) => request<GpiqSurface>(`api/reports/gpiq/${enc(run)}`),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
 };

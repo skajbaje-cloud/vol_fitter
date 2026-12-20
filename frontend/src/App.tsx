@@ -3,6 +3,7 @@ import { api } from "./api";
 import { fmtTs } from "./lib/format";
 import { LabPage } from "./pages/LabPage";
 import { CouplingPage } from "./pages/CouplingPage";
+import { GpiqPage } from "./pages/GpiqPage";
 import { LogsPage } from "./pages/LogsPage";
 import { PlotsPage } from "./pages/PlotsPage";
 import { UnderlyingsPage } from "./pages/UnderlyingsPage";
@@ -15,6 +16,7 @@ const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "plots", label: "Plots", icon: icon("M3 17l6-6 4 4 8-8M15 7h6v6") },
   { route: "lab", label: "Lab", icon: icon("M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4") },
   { route: "coupling", label: "Coupling", icon: icon("M4 18c3-8 5-12 8-12s5 4 8 12M4 12h4M16 12h4") },
+  { route: "gpiq", label: "GPIQ", icon: icon("M3 20h18M5 17l4-6 4 3 6-9M5 9h4") },
   { route: "underlyings", label: "Underlyings", icon: icon("M3 5h18M3 12h18M3 19h18M8 5v14") },
   { route: "logs", label: "Logs", icon: icon("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") },
 ];
@@ -92,6 +94,7 @@ export function App() {
       : <div className="muted empty">No priced snapshots yet. Take one from the Underlyings tab.</div>),
     underlyings: () => <UnderlyingsPage names={names!} onNamesChanged={refreshAfterRun} onOpenInPlots={openInPlots} />,
     coupling: () => <CouplingPage />,
+    gpiq: () => <GpiqPage />,
     logs: () => <LogsPage />,
   };
 
