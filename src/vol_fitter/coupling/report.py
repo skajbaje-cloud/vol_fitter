@@ -12,13 +12,14 @@ import pandas as pd  # noqa: E402
 
 from vol_fitter.coupling import chain, nig  # noqa: E402
 from vol_fitter.coupling.calibrate import trials_table  # noqa: E402
-from vol_fitter.coupling.marginals import model_smile_error  # noqa: E402
+from vol_fitter.coupling.marginals import model_smile_error, strike_of_z  # noqa: E402
 from vol_fitter.coupling.models import CouplingResult  # noqa: E402
 
 COND_QUANTILES = (0.01, 0.10, 0.25, 0.50, 0.75, 0.90, 0.99)
 # diverging: down months orange, median gray, up months blue (dark = further out)
 COND_COLORS = ("#b4471b", "#f47230", "#f7a67e", "#8a8a8a", "#84b9f3", "#257de0", "#0f4a96")
 MARKET, MODEL, BEFORE = "#191919", "#257de0", "#f47230"
+RUN_COLORS = ("#00b894", "#6a4ce2", "#257de0", "#f47230")   # runs compared on one smile: A aqua, B violet
 INK2, GRID = "#666666", "#e7e7e7"
 
 
@@ -44,12 +45,15 @@ def plot_step(res: CouplingResult, k: int, path: Path) -> None:
     ax_s, ax_e = fig.add_subplot(gs[:2, 2]), fig.add_subplot(gs[2, 2])
 
     hq = np.quantile(h, COND_QUANTILES)
-    sig = chain.sigma_k(hq, st.v0, st.c, st.h_mean, st.h_norm, shape, k)
-    mu = chain.mu_k(sig, shape)
+    xq = np.clip(hq, st.h_lo, st.h_hi)
+    sig = chain.sigma_k(xq, st.v0, st.c, st.h_mean, st.h_norm, k)
+    skw = np.broadcast_to(chain.skew_k(xq, shape.s, st.beta, st.h_mean), sig.shape)
+    mu = chain.mu_k(sig, skw, shape.kappa, step=k)
     x = np.linspace(mu.min() - 5 * sig.max(), mu.max() + 4 * sig.max(), 600)
-    for q, hh, s, m, c in zip(COND_QUANTILES, hq, sig, mu, COND_COLORS):
-        ax_d.plot(x, nig.pdf(shape, (x - m) / s) / s, color=c, linewidth=2,
-                  label=f"{q:>4.0%} h={hh:+.3f}  vol {s / np.sqrt(st.tau):.1%}")
+    for q, hh, s, sk, m, c in zip(COND_QUANTILES, hq, sig, skw, mu, COND_COLORS):
+        sh = nig.shape_from_moments(float(sk), shape.kappa)
+        ax_d.plot(x, nig.pdf(sh, (x - m) / s) / s, color=c, linewidth=2,
+                  label=f"{q:>4.0%} h={hh:+.3f}  vol {s / np.sqrt(st.tau):.1%}  skew {sk:+.2f}")
     ax_d.set_xlabel(f"Z_{k} = ln(S_T{k}/S_T{k-1}) - ln(F{k}/F{k-1})")
     ax_d.set_ylabel("density")
     ax_d.set_title(f"Z_{k} | h_{k} = h\nat quantiles of h_{k} = {lam:.2f} h_{k-1} + Z_{k-1}", fontsize=10)
@@ -57,12 +61,15 @@ def plot_step(res: CouplingResult, k: int, path: Path) -> None:
 
     lo, hi = np.quantile(h, [0.001, 0.999])
     hh = np.linspace(lo, hi, 300)
-    ax_v.plot(hh, 100 * chain.sigma_k(hh, st.v0, st.c, st.h_mean, st.h_norm, shape, k) / np.sqrt(st.tau),
-              color=MODEL, linewidth=2)
+    ax_v.plot(hh, 100 * chain.sigma_k(np.clip(hh, st.h_lo, st.h_hi), st.v0, st.c, st.h_mean, st.h_norm, k)
+              / np.sqrt(st.tau), color=MODEL, linewidth=2)
     ax_v.axhline(100 * st.cond_atm_vol, color=INK2, linewidth=1, linestyle=":")
+    for edge in (st.h_lo, st.h_hi):
+        if np.isfinite(edge):
+            ax_v.axvline(edge, color="#c2c2c2", linewidth=1, linestyle="--")
     ax_v.set_ylabel("conditional vol (%, ann.)")
-    ax_v.set_title(f"sigma_{k}(h)/sqrt(tau)\nv0 = {st.v0:.3g}, c = {st.c:.3g}, "
-                   f"mean cond vol {st.cond_atm_vol:.1%} (dotted)", fontsize=10)
+    ax_v.set_title(f"sigma_{k}(h)/sqrt(tau)  (dashed: clip of h)\nv0 = {st.v0:.3g}, c = {st.c:.3g}, beta_skew = "
+                   f"{st.beta:.3g}, mean cond vol {st.cond_atm_vol:.1%} (dotted)", fontsize=10)
     ax_h.hist(h[(h >= lo) & (h <= hi)], bins=120, density=True, color="#b6d5f8", edgecolor="none")
     ax_h.set_xlim(ax_v.get_xlim())
     ax_h.set_xlabel(f"h = h_{k} (memory state, lambda = {lam:.3f})")
@@ -125,24 +132,84 @@ def plot_lambda_scan(trials: pd.DataFrame, lam: float, path: Path) -> None:
     plt.close(fig)
 
 
-def plot_before_after(table: pd.DataFrame, path: Path) -> None:
-    """Per-step vol RMS and trimmed skew of Y_k: the linear previous-month law vs the exponential law with memory."""
-    fig, (ax_r, ax_k) = plt.subplots(1, 2, figsize=(13, 4.8), constrained_layout=True)
-    st = table["step"]
-    ax_r.plot(st, table["vol_rmse_before"], color=BEFORE, linewidth=2, marker="o", markersize=6, label="linear, previous month")
-    ax_r.plot(st, table["vol_rmse_after"], color=MODEL, linewidth=2, marker="o", markersize=6, label="exp law with memory")
-    ax_r.set_ylabel("vol RMS over |z| <= 2 (pts)")
-    ax_k.plot(st, table["mkt_skew_trim"], color=MARKET, linewidth=2, marker="o", markersize=6, label="market")
-    ax_k.plot(st, table["model_skew_before"], color=BEFORE, linewidth=2, marker="o", markersize=6, label="linear, previous month")
-    ax_k.plot(st, table["model_skew_after"], color=MODEL, linewidth=2, marker="o", markersize=6, label="exp law with memory")
-    ax_k.set_ylabel("skew of Y_k inside [0.5%, 99.5%]")
-    for ax in (ax_r, ax_k):
-        ax.set_xlabel("step k (expiry)")
-        ax.set_xticks(st)
-        ax.legend(frameon=False, fontsize=9)
-        _style(ax)
-    ax_r.set_title("Marginal fit error per step", fontsize=10)
-    ax_k.set_title("Skew of the cumulative return", fontsize=10)
+def _run_smile(res: CouplingResult, j: int, z: np.ndarray):
+    """(k, market vol, model vol) of expiry j over the z grid, the model priced off the paths."""
+    mg = res.marginals[j]
+    k, _ = strike_of_z(mg.smile, z, mg.smile_w, mg.T)
+    _, mkt, model = model_smile_error(res.Y[:, j], mg, res.config, z)
+    return k, mkt, model
+
+
+def plot_smile_at(runs: dict[str, CouplingResult], j: int, path: Path, z_max: float = 2.5,
+                  note: str = "") -> None:
+    """One expiry's smile, market (input) vs each run's paths (output), against log-moneyness and against z,
+    with the difference in vol points underneath."""
+    z = np.linspace(-z_max, z_max, 81)
+    first = next(iter(runs.values()))
+    mg = first.marginals[j]
+    fig, axes = plt.subplots(2, 2, figsize=(14, 8), sharex="col", height_ratios=[2, 1], constrained_layout=True)
+    curves = {name: _run_smile(res, j, z) for name, res in runs.items()}
+    k_mkt, mkt, _ = next(iter(curves.values()))
+    for col, xs in enumerate((k_mkt, z)):
+        ax_v, ax_e = axes[0, col], axes[1, col]
+        ax_v.plot(xs, 100 * mkt, color=MARKET, linewidth=2, label="market (input)")
+        ax_e.axhline(0, color="#c2c2c2", linewidth=1)
+        for i, (name, (_, _, model)) in enumerate(curves.items()):
+            color = RUN_COLORS[i % len(RUN_COLORS)]
+            ax_v.plot(xs, 100 * model, color=color, linewidth=2, linestyle="--", label=f"{name} (paths)")
+            err = 100 * (model - mkt)
+            inside = np.abs(z) <= first.config.vol_z_max
+            ax_e.plot(xs, err, color=color, linewidth=2,
+                      label=f"{name}: RMS {np.sqrt(np.nanmean(err[inside] ** 2)):.2f}, max {np.nanmax(np.abs(err[inside])):.2f} pts")
+        for v in (-first.config.vol_z_max, first.config.vol_z_max):
+            edge = np.interp(v, z, k_mkt) if col == 0 else v
+            ax_e.axvline(edge, color="#c2c2c2", linewidth=1, linestyle=":")
+        ax_v.set_ylabel("implied vol (%)")
+        ax_e.set_ylabel("output - input (vol pts)")
+        ax_e.legend(frameon=False, fontsize=8)
+        _style(ax_v)
+        _style(ax_e)
+    axes[0, 0].legend(frameon=False, fontsize=9)
+    axes[1, 0].set_xlabel("log-moneyness ln(K/F)")
+    axes[1, 1].set_xlabel("z = Phi^-1(call delta)  (positive = low strikes)")
+    axes[0, 0].set_title("against log-moneyness", fontsize=10)
+    axes[0, 1].set_title(f"against z (dotted: |z| = {first.config.vol_z_max:g}, the error metric's range)", fontsize=10)
+    fig.suptitle(f"Smile at expiry {j + 1} ({mg.expiry}, T = {mg.T:.3f}): input vs output{note}", fontsize=12)
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def plot_surface(res: CouplingResult, name: str, path: Path, z_max: float = 2.5, note: str = "") -> None:
+    """All expiries: market smiles (solid) vs the run's (dashed), and the difference as an expiry x z heatmap."""
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+
+    z = np.linspace(-z_max, z_max, 81)
+    n = len(res.marginals)
+    ramp = plt.get_cmap("Blues")(np.linspace(0.35, 0.95, n))
+    diff = np.empty((n, len(z)))
+    fig, (ax_s, ax_h) = plt.subplots(1, 2, figsize=(16, 6.5), width_ratios=[1.1, 1], constrained_layout=True)
+    for j, mg in enumerate(res.marginals):
+        _, mkt, model = _run_smile(res, j, z)
+        diff[j] = 100 * (model - mkt)
+        ax_s.plot(z, 100 * mkt, color=ramp[j], linewidth=2, label=f"{mg.expiry}")
+        ax_s.plot(z, 100 * model, color=ramp[j], linewidth=2, linestyle="--")
+    ax_s.set_xlabel("z = Phi^-1(call delta)  (positive = low strikes)")
+    ax_s.set_ylabel("implied vol (%)")
+    ax_s.set_title(f"market (solid) vs {name} (dashed), by expiry", fontsize=10)
+    ax_s.legend(frameon=False, fontsize=8, title="expiry", title_fontsize=8)
+    _style(ax_s)
+    lim = float(np.nanmax(np.abs(diff)))
+    cmap = LinearSegmentedColormap.from_list("div", ["#1757ac", "#84b9f3", "#efefef", "#f18a59", "#dc3c3d"])
+    im = ax_h.imshow(diff, aspect="auto", cmap=cmap, norm=TwoSlopeNorm(0.0, -lim, lim), origin="lower",
+                     extent=(z[0], z[-1], 0.5, n + 0.5), interpolation="nearest")
+    ax_h.set_yticks(range(1, n + 1), [f"{k + 1}: {mg.expiry}" for k, mg in enumerate(res.marginals)])
+    ax_h.set_xlabel("z = Phi^-1(call delta)")
+    ax_h.set_title(f"{name} - market (vol pts); red = model too high", fontsize=10)
+    ax_h.tick_params(colors=INK2, labelsize=8)
+    cb = fig.colorbar(im, ax=ax_h, shrink=0.9)
+    cb.ax.tick_params(labelsize=8, colors=INK2)
+    cb.set_label("vol pts", color=INK2)
+    fig.suptitle(f"Term structure of the smile: input vs {name}{note}", fontsize=12)
     fig.savefig(path, dpi=110)
     plt.close(fig)
 

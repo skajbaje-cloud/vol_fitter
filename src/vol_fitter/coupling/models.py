@@ -26,10 +26,18 @@ class CouplingConfig:
     nm_xatol: float = 1e-4          # Nelder-Mead tolerances, in the scaled (v0, c) coordinates
     nm_fatol: float = 1e-8
     nm_maxiter: int = 400
-    lam_scan: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)   # coarse scan of the memory decay lambda
+    lam: float | None = 0.35        # memory decay lambda, fixed outside the fit; None: fitted by the outer search
+    lam_scan: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)   # outer search (lam None): coarse scan of lambda
     lam_xatol: float = 0.01         # bounded search for lambda around the best scan point
-    mgf_bind_margin: float | None = 0.01   # accepted fit raises if max sigma > (1 - margin)(a - b): the MGF guard
-                                           # binds. None switches the check off (diagnostics only)
+    mgf_bind_margin: float | None = 0.01   # accepted fit raises if max sigma > (1 - margin)(a(s) - b(s)) or
+                                           # max |s| > (1 - margin) sqrt(3 kappa / 5): a guard binds.
+                                           # None switches the check off (diagnostics only)
+    z1_cut: float | None = 4.0      # step 1 drawn from the market law of Y_1 conditioned on |z| <= z1_cut
+                                    # (z = Phi^-1(call delta)), shifted back to E[e^Y_1] = 1. None: no cut
+    h_clip_q: float | None = 0.001  # variance (and skew) law sees h_k clipped at its q / 1 - q quantiles over the
+                                    # paths. None: no clip
+    skew_tilt: bool = False         # conditional skew s_k(h) = s0 + beta_k (clip(h) - E h_k), beta_k fitted per step
+    skew_grid_points: int = 41      # skew nodes of the per-path quantile table (only with skew_tilt)
 
 
 @dataclass(frozen=True)
@@ -84,7 +92,8 @@ class NigShape:
 
 @dataclass(frozen=True)
 class StepFit:
-    """One step k: Z_k | h_k = h  ~  mu_k(h) + sqrt(v0 exp(c (h - h_mean)) / h_norm) eps."""
+    """One step k, with x = clip(h, h_lo, h_hi):
+    Z_k | h_k = h  ~  mu_k(h) + sqrt(v0 exp(c (x - h_mean)) / h_norm) eps,  eps ~ NIG(s0 + beta (x - h_mean), kappa0)."""
     k: int
     expiry: date | None
     tau: float                      # T_k - T_{k-1}, in the fit's time measure
@@ -97,7 +106,13 @@ class StepFit:
     vol_max: float
     status: str = "ok"
     n_evals: int = 0
-    mgf_ratio: float = float("nan") # max over paths of sigma_k / (a - b) at the accepted fit (1 = on the MGF bound)
+    mgf_ratio: float = float("nan") # max over paths of sigma_k / (a(s) - b(s)) at the accepted fit (1 = on the bound)
+    beta: float = 0.0               # skew per unit of the memory state (0 without the skew tilt)
+    h_lo: float = -np.inf           # clip of the state in the variance and skew laws
+    h_hi: float = np.inf
+    s_lo: float = float("nan")      # range of the conditional skew s_k(h) over the paths
+    s_hi: float = float("nan")
+    skew_ratio: float = float("nan")  # max |s_k(h)| / sqrt(3 kappa / 5) (1 = on the NIG admissibility bound)
 
     @property
     def cond_atm_vol(self) -> float:
@@ -128,6 +143,8 @@ class CouplingResult:
     Y: np.ndarray                   # [N, n] cumulative log return against the forward, Y_k = ln(S_Tk / F_k)
     H: np.ndarray                   # [N, n] memory state h_k each step was conditioned on (h_1 = 0)
     trials: tuple[LambdaTrial, ...] = ()
+    z1_shift: float = 0.0           # added to the cut step-1 law so E[e^Y_1] = 1 (0 without a cut)
+    z1_mass: float = 1.0            # market probability of |z| <= z1_cut, the mass step 1 keeps
 
     @property
     def Z(self) -> np.ndarray:

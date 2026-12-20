@@ -22,13 +22,14 @@ exact repricing of the marginals (martingale optimal transport), a batch over ma
 |---|---|
 | Expiries | Standard monthlies (`expiry_filter.py`, `"monthly"`). Keep weeklies possible: nothing may assume a one-month step |
 | Source surface | vol_fitter's own fit: `maturity_params` (forward, T, `sigma_atm, skew, kappa_put, kappa_call, smile_w`) |
-| Conditioning variable | A **memory state** `h_k = λ h_{k−1} + Z_{k−1}` of past log returns, one global `λ ∈ [0, 1]` (0: the previous period only, 1: the return since today). Was: the previous period's return (the `λ = 0` case, with a linear variance law) |
+| Conditioning variable | A **memory state** `h_k = λ h_{k−1} + Z_{k−1}` of past log returns, one global `λ ∈ [0, 1]` (0: the previous period only, 1: the return since today), **fixed outside the fit** (default 0.35; the outer search is an option). The laws see `h_k` clipped at its 0.1 % / 99.9 % quantiles over the paths. Was: the previous period's return (the `λ = 0` case, with a linear variance law) |
 | Conditional mean | Dividends/carry don't change: the forward ratio is the conditional mean of the price ratio. Hard martingale constraint (below) |
-| Conditional shape | Parametric (NIG). Same skew and excess kurtosis for every step and every conditioning value. Only the scale (the conditional ATM vol level) moves |
-| Free parameters | `v0_k` and `c_k`, fitted jointly per step; `λ` global, fitted on top |
+| Conditional shape | Parametric (NIG), excess kurtosis fixed at the first expiry's. Run A: the skew is fixed too, only the scale moves. Run B: the skew tilts with the state, `s_k(h) = s0 + β_k (clip(h) − E h_k)` |
+| Step 1 | The market law of `Y_1` conditioned on `\|z\| ≤ 4` (renormalised), shifted back to `E[e^{Y_1}] = 1` |
+| Free parameters | `v0_k`, `c_k` (and `β_k` in run B), fitted jointly per step; `λ` fixed |
 | Fit metric | Wasserstein-1 between the modelled and market marginal of the cumulative return, on a trimmed quantile range |
 | Exact repricing | Not required; best fit is acceptable |
-| Conditional variance | Exponential in the memory state, so positive by construction (the linear law's positivity guard bound `β_k` at every step on .NDX; see *Findings*). The MGF guard stays and must not bind at the accepted fit: raise if it does. Never clip |
+| Conditional variance | Exponential in the (clipped) memory state, so positive by construction (the linear law's positivity guard bound at every step on .NDX; see *Findings*). The MGF guard (and, in run B, NIG admissibility) must not bind at the accepted fit: raise if it does. The state is clipped inside the laws; the variance itself is never capped |
 
 ## Notation
 
@@ -45,7 +46,11 @@ divide by `τ_k` only for display).
 
 ## Model
 
-**Step 1** is the market: `Z_1` is drawn from the market marginal of `Y_1` by inverse CDF.
+**Step 1** is the market, cut at `|z| ≤ z_cut` (default 4, `z = Φ⁻¹(call delta)`): with `u_a, u_b` the market
+CDF at the strikes `k(z = +4)` and `k(z = −4)`, `Z_1 = G_1⁻¹(u_a + (u_b − u_a) U) + shift`, the shift chosen so the
+conditioned law has `E[e^{Z_1}] = 1` (computed on a fine probability grid, not on the paths). On .NDX the cut
+keeps 0.999955 of the mass and the shift is −1.7e-5. It removes the −67 % months of the first marginal's far put
+tail that pinned the MGF guard in the previous version.
 
 **Step k ≥ 2:** given the path's memory state `h_k = h`,
 
@@ -54,16 +59,20 @@ h_k = \lambda\,h_{k-1} + Z_{k-1}, \qquad h_1 = 0 \quad(\text{so } h_2 = Z_1), \q
 $$
 
 $$
-Z_k = \mu_k(h) + \sigma_k(h)\,\varepsilon_k, \qquad \varepsilon_k \perp (Z_1,\dots,Z_{k-1}),
+x = \operatorname{clip}(h,\, h_{lo,k},\, h_{hi,k}), \qquad
+Z_k = \mu_k(h) + \sigma_k(h)\,\varepsilon_k, \qquad \varepsilon_k = Q_{s_k(h)}(U_k),\; U_k \perp (Z_1,\dots,Z_{k-1}),
 $$
 
 $$
-\sigma_k^2(h) = v_{0,k}\,\frac{e^{c_k (h - \mathbb E[h_k])}}{\mathbb E\bigl[e^{c_k (h_k - \mathbb E[h_k])}\bigr]}, \qquad
-\mu_k(h) = -\ln M_\varepsilon\bigl(\sigma_k(h)\bigr),
+\sigma_k^2(h) = v_{0,k}\,\frac{e^{c_k (x - \mathbb E[h_k])}}{\mathbb E\bigl[e^{c_k (x_k - \mathbb E[h_k])}\bigr]}, \qquad
+s_k(h) = s_0 + \beta_k\,(x - \mathbb E[h_k]), \qquad
+\mu_k(h) = -\ln M_{\varepsilon;\, s_k(h)}\bigl(\sigma_k(h)\bigr),
 $$
 
-with expectations over the simulated paths, `ε_k` i.i.d. standardised NIG (mean 0, variance 1, fixed skew `s`
-and excess kurtosis `κ`) and `M_ε(u) = E[e^{uε}]` its moment generating function.
+with expectations over the simulated paths, `h_lo, h_hi` the 0.1 % / 99.9 % quantiles of `h_k` over the paths,
+`U_k` uniform, `Q_s` the quantile of the standardised NIG (mean 0, variance 1) with skew `s` and excess kurtosis
+`κ0`, and `M_{ε;s}(u) = E[e^{uε}]` its moment generating function. `s_0, κ_0` are the first expiry's NIG fit.
+Run A has `β_k = 0`; run B fits it.
 
 - **Memory.** `λ = 0` conditions on the previous period only; `λ = 1` on the cumulative return since today; in
   between, older returns fade geometrically. One `λ` for the whole chain, fitted on top of the per-step fits.
@@ -75,12 +84,19 @@ and excess kurtosis `κ`) and `M_ε(u) = E[e^{uε}]` its moment generating funct
 - **Normalisation** by the sample mean of `e^{c_k(h_k − E[h_k])}` keeps `v_{0,k}` the average conditional
   variance ("the unconditional forward variance"); `c_k` is the log-variance change per unit of `h`.
   `c_k < 0` is the expected sign (a fall raises the next period's vol).
+- **Clip.** Only the variance and skew laws see `x`; 99.8 % of paths keep their own state, so their full
+  exponential response. The drift uses each path's own `σ_k` (and `s_k`), so the martingale is unchanged. The clip
+  points are quantiles of the *simulated* `h_k`, so they move out with the chain's own left tail (see *Findings*).
 - **Positivity** is by construction; nothing to guard.
-- **MGF guard.** `σ_k(h) < a − b` on every path, else `E[e^{Z_k}]` is infinite: a trial that breaks it scores
-  `+∞` in the search; at the **accepted** fit it must not bind (largest `σ_k` within 1 % of `a − b`, or a final
-  Nelder-Mead vertex that broke it): raise, naming the step, `v_{0,k}`, `c_k` and the path's `h`.
-- **Shape.** The conditional law of `Z_k` has the same skew and kurtosis for every `h`; the unconditional
-  `Z_k` is a scale mixture of it, so it is close in shape (fatter-tailed when `c_k ≠ 0`).
+- **Guards, per path.** NIG admissibility `|s_k(h)| < √(3κ0/5)` (2.19 on .NDX) and the MGF bound
+  `σ_k(h) < a(s_k(h)) − b(s_k(h))`, else `E[e^{Z_k}]` is infinite. A trial that breaks either scores `+∞` in the
+  search; at the **accepted** fit neither may bind (largest `σ/(a−b)` or `|s|/√(3κ0/5)` within 1 % of 1, or a final
+  Nelder-Mead vertex that broke one): raise, naming the step, the parameters and the path's `h`. With a positive
+  skew the MGF bound is low (`a − b ≈ 0.6` at `s = +1.7`), so it matters more in run B.
+- **Shape.** Run A: the conditional law of `Z_k` has the same skew and kurtosis for every `h`; the unconditional
+  `Z_k` is a scale mixture of it (fatter-tailed when `c_k ≠ 0`). Run B: the skew moves with the state as well.
+- **Reading of "skew = β_skew · h_k".** Taken as a tilt around the first-expiry skew, `s_k = s_0 + β_k (x − E h_k)`,
+  not `s_k = 0` at `h = 0`: the latter would throw away the one skew the data pins down (`s_0 = −1.74`).
 
 *Superseded (first implementation):* `σ_k²(z) = v_{0,k} + β_k (z − E[Z_{k−1}])` on the previous return `z`
 only, with a positivity guard. On .NDX the guard set `β_k = −v_{0,k}/(max z − E z)` at every step, i.e. one
@@ -149,28 +165,34 @@ not a silent skip.
 There is no one-line formula for the marginal of `Y_k` once `k ≥ 3`: `Z_k` depends on `Z_{k−1}`, but `Y_k`
 sums the whole path. So we simulate the paths month by month and read each `Y_k` off them.
 
-- **Fixed draws.** `N` paths (default 200 000). Uniforms for `Z_1` and the NIG draws `ε_2..ε_n` are drawn
-  once from a seeded generator and never redrawn during calibration (nor between `λ` trials). `v_{0,k}, c_k`
-  only rescale and shift `ε_k`, so the objective is a deterministic, smooth-enough function of the parameters.
+- **Fixed draws.** `N` paths (default 200 000). Uniforms `U_1..U_n` are drawn once from a seeded generator and
+  never redrawn during calibration (nor between `λ` trials). `ε_k = Q_{s}(U_k)`: with a fixed skew, the exact NIG
+  quantile (numerical CDF of the closed-form pdf on `[−80, 80]`, step 0.005). With the skew tilt, a table per step:
+  the quantile at each path's `U` on 41 skew nodes spanning 0.999 of the admissible range, with `s_0` a node, and
+  linear interpolation in `s` per path. So `β = 0` reproduces run A exactly, and the objective stays deterministic
+  and continuous in `β`. Interpolation error: below 0.01 in `ε` on the body even at `|s| = 2.1`, and 4e-6 in
+  `E[e^{0.1ε}]`, far below the Monte-Carlo error; the drift stays the exact closed form at `s_k(h)`.
 - **Sequential, per step.** For `k = 2..n`, with steps `1..k−1` already fixed:
 
   $$
-  (v_{0,k}, c_k) = \arg\min\; W_1\bigl(Y_{k-1} + Z_k,\; \text{market } Y_k\bigr) \quad(\lambda \text{ fixed}),
+  (v_{0,k}, c_k[, \beta_k]) = \arg\min\; W_1\bigl(Y_{k-1} + Z_k,\; \text{market } Y_k\bigr) \quad(\lambda \text{ fixed}),
   \qquad
   W_1 \approx \frac1{|I|}\sum_{i\in I}\bigl|\,Y^{\text{model}}_{(i)} - G_k^{-1}(u_i)\bigr|,
   $$
 
   `u_i = (i − ½)/N`, `I` = the sorted paths with `u_i ∈ [u_lo, 1 − u_lo]` (default `u_lo = 0.005`).
-- **Start point:** `c = 0`, `v_0 = Var_mkt[Y_k] − Var_model[Y_{k−1}]` (variances on the trimmed range).
-  Optimiser: Nelder-Mead in `(v_0 / v_start, c · sd(h_k))`; any trial that breaks the MGF guard returns `+∞`
-  during the search, and the guard must not bind at the **accepted** fit, or the step raises.
-- **Outer, `λ`:** minimise `Σ_k W1_k` over `λ ∈ [0, 1]`: a coarse scan at `λ ∈ {0, 0.25, 0.5, 0.75, 1}`, then a
-  bounded scalar search (`xatol = 0.01`) within one scan step of the best point; every trial is kept and written
-  out (`lambda_scan.csv`) to show how flat the objective is. With fewer than 3 expiries `λ` does not enter.
-- **Outputs per step:** `λ`, `v_{0,k}`, `c_k`, the mean conditional vol `√(v_{0,k}/τ_k)`, `W1`, the vol-point
+- **Start point:** `c = 0`, `β = 0`, `v_0 = Var_mkt[Y_k] − Var_model[Y_{k−1}]` (variances on the trimmed range).
+  Optimiser: Nelder-Mead in `(v_0 / v_start, c · sd(x_k), β · sd(x_k))`; any trial that breaks a guard returns
+  `+∞` during the search, and no guard may bind at the **accepted** fit, or the step raises.
+- **`λ`:** fixed outside the fit (`CouplingConfig.lam`, default 0.35), with run A refitted at `λ = 0` and `1` as a
+  sensitivity. The marginals do not identify it (see *Findings*). `lam = None` keeps the earlier outer search:
+  minimise `Σ_k W1_k` by a coarse scan at `λ ∈ {0, 0.25, 0.5, 0.75, 1}`, then a bounded scalar search
+  (`xatol = 0.01`) within one scan step of the best point.
+- **Outputs per step:** `λ`, `v_{0,k}`, `c_k`, `β_k`, the clip `h_lo, h_hi`, the range of `s_k`, the mean conditional vol `√(v_{0,k}/τ_k)`, `W1`, the vol-point
   error of the model's `Y_k` smile against the market smile (price the OTM option off the paths at the
   market's strikes, invert with `pricing/black76_*` **against the paths' own forward** `mean(e^{Y_k})`, RMS and
-  max over `|z| ≤ 2`), the skew of `Y_k` inside the trimmed range (market vs model), and `max σ_k / (a − b)`.
+  max over `|z| ≤ 2`), the skew of `Y_k` inside the trimmed range (market vs model), `max σ_k / (a − b)` and
+  `max |s_k| / √(3κ0/5)`; for step 1, the cut's kept mass and shift.
   W1 is the objective; the vol error is the number you read. *Corrected:* inverting against a forward of 1
   leaves the paths' Monte-Carlo error in `E[e^Y]` as a kink at `k = 0` where puts give way to calls.
 
@@ -178,18 +200,22 @@ sums the whole path. So we simulate the paths month by month and read each `Y_k`
 
 | Module | Contents |
 |---|---|
-| `models.py` | Frozen dataclasses: `CouplingConfig` (N, seed, u_lo, z-grid, expiry_filter, `λ` scan, MGF binding margin), `MarketMarginal` (expiry, T, F, k-grid, cdf, quantile fn), `NigShape` (s, κ, a, b, δ, m), `StepFit` (k, τ, v0, c, E[h_k], normaliser, W1, vol_rmse, vol_max, max σ/(a−b), status), `LambdaTrial`, `CouplingResult` (`λ`, `Y`, `H`, trials) |
+| `models.py` | Frozen dataclasses: `CouplingConfig` (N, seed, u_lo, z-grid, expiry_filter, `λ` or its scan, binding margin, `z1_cut`, `h_clip_q`, `skew_tilt`, skew nodes), `MarketMarginal` (expiry, T, F, k-grid, cdf, quantile fn), `NigShape` (s, κ, a, b, δ, m), `StepFit` (k, τ, v0, c, β, E[h_k], normaliser, clip, skew range, W1, vol_rmse, vol_max, max σ/(a−b), max \|s\|/bound, status), `LambdaTrial`, `CouplingResult` (`λ`, `Y`, `H`, trials, step-1 shift and mass) |
 | `marginals.py` | smile params → `MarketMarginal` (steps 1–4 above) |
-| `nig.py` | `(s, κ) ↔ (a, b, δ, m)`, MGF, pdf, sampling; W1 fit of NIG to a `MarketMarginal` |
-| `chain.py` | memory update `h_k`, `sigma_k(h)`, `mu_k(h)`, one-step propagation of a path array, the MGF guard |
-| `calibrate.py` | the per-step fit at fixed `λ`, the outer `λ` search; returns `CouplingResult` with `Y[N, n]`, `H[N, n]` and the `λ` trials |
+| `nig.py` | `(s, κ) ↔ (a, b, δ, m)` (also per path in `s`), MGF and log-MGF, pdf, quantile, sampling; W1 fit of NIG to a `MarketMarginal` |
+| `chain.py` | memory update `h_k`, the clipped `State`, `sigma_k`, `skew_k`, `mu_k` with both guards, `Draws` (uniforms → `ε` at a per-path skew), one-step propagation |
+| `calibrate.py` | the cut step 1, the per-step fit at fixed `λ`, the optional outer `λ` search; returns `CouplingResult` with `Y[N, n]`, `H[N, n]` |
 | `conditional.py` | `conditional_call(step, shape, h, k_strike)`: `E[(e^{Z_k} − e^{k})⁺ \| h_k = h]` by 1-D quadrature over the NIG pdf. Not used yet; it is the premium the later fund-strategy MC needs at each roll |
 | `report.py` | the plots below (matplotlib, PNG to `out/coupling/<name>_<snapshot>/`) |
 
 Script: `scripts/coupling_study.py --underlying .NDX [--snapshot-ts …] [--n-expiries 6] [--paths 200000]
-[--lam λ] [--baseline steps.csv] [--allow-mgf-binding]`, reading the latest ok fit from the repository; writes the
-per-step table, the `λ` trials and, with `--baseline`, a before/after table (CSVs) and plots. `--allow-mgf-binding`
-is for diagnostics only: it accepts (and labels) fits where the MGF guard binds. No DB writes in this stage.
+[--variants A,B] [--lam 0.35 | --search-lam] [--lam-sensitivity 0,1] [--z1-cut 4] [--h-clip-q 0.001]
+[--baseline NAME=steps.csv …] [--allow-mgf-binding]`, reading the latest ok fit from the repository. Runs the
+variants in order; in strict mode a variant whose accepted fit has a binding guard stops the script there (later
+variants are not run) and prints where it binds. Writes per variant `<variant>_lam<λ>/steps.csv` and step plots,
+`lam_sensitivity.csv`, `compare_runs.csv` (per step, the baselines and these runs) and the figures below.
+`--allow-mgf-binding` is for diagnostics only: it accepts (and labels) binding fits, and every output file it
+writes carries a `_diagnostic` suffix. No DB writes in this stage.
 
 ## Plots (the validation for this stage)
 
@@ -203,21 +229,28 @@ Per step `k ≥ 2`, one figure:
    vol RMS in the title.
 
 Plus one figure for the shape: market `Y_1` density vs the fitted NIG (log scale, to show the tails), with `s` and `κ`;
-one for the `λ` search (`Σ W1` against `λ`); and, with a baseline, a before/after figure (vol RMS per step, and the
-trimmed skew of `Y_k`: market, baseline, this run).
+one for the `λ` search when it runs (`Σ W1` against `λ`); `smile_T<n>.png`, the last expiry's smile, market (input)
+vs each run's paths (output), against log-moneyness and against `z`, with the difference in vol points; and
+`surface_<run>.png`, every expiry's smile market vs run overlaid, and the difference as an expiry × `z` heatmap.
 
 ## Tests (`tests/test_coupling_*.py`, synthetic only)
 
 - Flat smile → `marginals.py` gives the normal `N(−σ²T/2, σ²T)` to grid accuracy.
 - NIG: `(s, κ) → params → moments` round-trips; samples match moments; `M_ε` matches the sample mean of `e^{uε}`.
 - Memory: `h_2 = Z_1` for any `λ`; `λ = 0` and `λ = 1` give the previous and the cumulative return.
-- Martingale: on simulated paths, mean of `e^{Z_k}` within each decile of `h_k` is 1 within MC error; `v_{0,k}`
-  is the mean of `σ_k²` over the paths.
-- Recovery: build "market" marginals from the model itself (sample quantiles) with known `(λ, v0_k, c_k)`,
-  recalibrate. With `λ` known, `v0_k` (5 %) and `c_k` (20 %) come back. `λ` itself is **not** recovered (see
-  *Findings*); only the search mechanics and the `λ = 0` end are tested.
-- Guards: `κ ≤ 5s²/3` raises (including the `4/3 … 5/3` band); `σ ≥ a − b` raises; an accepted fit where the MGF
-  guard binds raises (NDX-like synthetic smiles).
+- Clip: 0.2 % of paths clipped, centred on the unclipped mean; `σ_k` flat beyond the clip.
+- Martingale: on simulated paths, mean of `e^{Z_k}` within each decile of `h_k` is 1 within MC error, with a fixed
+  and with a state-dependent skew; `v_{0,k}` is the mean of `σ_k²` over the paths. Within a narrow bucket of `h`,
+  the quantiles of `ε` are those of the NIG at the bucket's `s_k`.
+- Draw table: `β = 0` gives the fixed-shape draws exactly; between nodes it is within 5e-3 of the exact quantile.
+- Step 1: nothing beyond `|z| = 4`, a small shift, `E[e^{Z_1}] = 1`.
+- Recovery: build "market" marginals from the model itself (sample quantiles) with known `(λ, v0_k, c_k[, β_k])`,
+  recalibrate with `λ` known. `v0_k` (5 %) and `c_k` (20 %) come back; with the skew tilt, `v0_k` (5 %), `c_k`
+  (25 %) and `β_k` (sign, and within 0.5: the weakest-identified; fitted −1.75, −0.75, −1.59 for −1.5, −1.0, −1.2).
+  `λ` itself is **not** recovered (see *Findings*); only the search mechanics and the `λ = 0` end are tested.
+- Guards: `κ ≤ 5s²/3` raises (including the `4/3 … 5/3` band) and a per-path skew past the bound raises;
+  `σ ≥ a(s) − b(s)` raises; an accepted fit where the MGF guard binds raises (NDX-like synthetic smiles, no cut, no
+  clip).
 
 ## Open points / known limits
 
@@ -263,4 +296,30 @@ decayed (−1.10 → −0.68) while the market's grows (−1.41 → −1.61).
 - Candidate next steps (not decided): a variance law bounded below `(a − b)²` (e.g. a logistic in `h`), or
   bounding the memory state's far tail; information beyond the marginals (forward-start or calendar prices, or a
   prior on `λ`) to pin `λ`.
+
+**Run A: free `c_k` in the body, cut step 1, clipped state, `λ = 0.35` fixed.** Strict mode **fails at step 4**
+(2027-04-16) for every `λ` tried (0, 0.35, 1): `max σ/(a − b) = 1.000` on the path with `h = −1.45` (clipped to
+`−0.94`, the 0.1 % quantile of `h_4`), `v_0 = 0.0108`, `c = −6.98`. Steps 2 and 3 pass (`max σ/(a − b)` 0.30, 0.57).
+Run B was therefore not run. Why the clip does not hold: it clips at quantiles of the *simulated* state, and the
+chain fattens its own left tail. Steep `c_k` (−8.4, −7.8) gives the paths that fell a high vol, so they fall
+further; the 0.1 % quantile of `h_k` goes −0.46, −0.69, −0.94, −1.38 (steps 2–5), and at the clip the conditional
+variance reaches `(a − b)² = 3.15`, 290 times `v_{0,4}`. The diagnostic run (`--allow-mgf-binding`, binding fits accepted):
+
+| step | `c_k` | vol RMS: linear / memory / A (pts) | max: linear / memory / A | skew of `Y_k`: market / memory / A |
+|---|---|---|---|---|
+| 2 | −8.44 | 1.35 / 0.73 / 0.38 | 3.78 / 1.83 / 0.73 | −1.41 / −1.23 / −1.43 |
+| 3 | −7.75 | 2.49 / 1.91 / 0.76 | 6.68 / 4.79 / 1.63 | −1.47 / −1.03 / −1.52 |
+| 4 | −6.98 | 3.25 / 2.51 / 0.71 | 8.74 / 6.45 / 1.53 | −1.53 / −0.95 / −1.48 |
+| 5 | −4.58 | 3.84 / 2.54 / 1.03 | 10.25 / 6.44 / 1.60 | −1.58 / −0.96 / −1.33 |
+| 6 | −5.53 | 4.37 / 3.22 / 1.42 | 11.27 / 7.68 / 2.37 | −1.61 / −0.88 / −1.28 |
+
+- Free `c_k` fits far better: the model skew of `Y_k` tracks the market through step 4. The error still grows
+  with horizon (0.38 → 1.42 pts RMS), more slowly, and the skew falls behind again from step 5, where the
+  guard binds and caps `c_k`.
+- The mean conditional vol `√(v_{0,k}/τ_k)` is 28–38 % against forward ATM vols of 22–24 %: `v_{0,k}` is the mean
+  of a very skewed variance, dominated by the clipped tail.
+- `λ` sensitivity (diagnostic): `Σ W1` 0.0226 at `λ = 0`, 0.0225 at 1; vol RMS at step 6 1.18 (`λ = 0`), 1.42
+  (0.35), 1.50 (1). All three bind from step 4.
+- Candidate fixes (not decided): clip at fixed levels rather than at quantiles of the simulated state (e.g. the
+  first marginal's `|z| ≤ 4` returns, or a fixed multiple of `sd(h_k)`); or bound the variance law itself.
 

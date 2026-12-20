@@ -67,15 +67,17 @@ def marginal_from_samples(y: np.ndarray, T: float, forward: float = 1.0, expiry:
                           martingale_gap=float(np.mean(np.exp(y)) - 1.0))
 
 
-def model_smile_error(y: np.ndarray, marg: MarketMarginal, cfg: CouplingConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Smile of the simulated Y against the market's over |z| <= vol_z_max: (z, market vol, model vol).
+def model_smile_error(y: np.ndarray, marg: MarketMarginal, cfg: CouplingConfig,
+                      z: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Smile of the simulated Y against the market's over |z| <= vol_z_max (or the z given): (z, market vol, model vol).
 
     Calls/puts (whichever is OTM) priced off the paths at the market's strikes k(z), inverted with Black-76
     against the paths' own forward mean(e^Y) (removes the MC error in E[e^Y] that would break put-call parity).
     """
     if marg.smile is None:
         raise CouplingError("model_smile_error needs a marginal built from a smile")
-    z = np.linspace(-cfg.vol_z_max, cfg.vol_z_max, cfg.vol_z_points)
+    if z is None:
+        z = np.linspace(-cfg.vol_z_max, cfg.vol_z_max, cfg.vol_z_points)
     k, mkt = strike_of_z(marg.smile, z, marg.smile_w, marg.T)
     ey = np.exp(np.asarray(y, dtype=float))
     K = np.exp(k)

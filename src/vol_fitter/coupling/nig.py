@@ -3,7 +3,8 @@
 NIG(a, b, delta, m), gamma = sqrt(a^2 - b^2): mean m + delta b / gamma, variance delta a^2 / gamma^3,
 skew 3 b / (a sqrt(delta gamma)), excess kurtosis 3 (1 + 4 b^2/a^2) / (delta gamma),
 MGF exp(m u + delta (gamma - sqrt(a^2 - (b + u)^2))) for -a - b < u < a - b.
-Admissible (s, kappa): kappa > 5 s^2 / 3 (the inverse-Gaussian limit |b| -> a).
+Admissible (s, kappa): kappa > 5 s^2 / 3 (the inverse-Gaussian limit |b| -> a), i.e. |s| < sqrt(3 kappa / 5).
+The map (s, kappa) -> (a, b, delta, m) is also given per path (params, log_mgf) for a skew that moves with the state.
 """
 from __future__ import annotations
 
@@ -16,21 +17,51 @@ from vol_fitter.logging_setup import get_logger
 
 logger = get_logger(__name__)
 
-_X_GRID = np.linspace(-25.0, 25.0, 10001)     # standardised axis for the numerical quantile
+_X_GRID = np.linspace(-25.0, 25.0, 10001)     # standardised axis for the numerical quantile (fitting)
+_X_WIDE = np.linspace(-80.0, 80.0, 32001)     # the same step, out to the far tails (path draws: u down to 1e-7)
 
 
-def shape_from_moments(s: float, kappa: float) -> NigShape:
-    if not kappa > 5.0 * s * s / 3.0:
-        raise CouplingError(f"NIG needs excess kurtosis > 5 s^2 / 3: s = {s:.4f}, kappa = {kappa:.4f} "
-                            f"(bound {5.0 * s * s / 3.0:.4f})")
+class InadmissibleShapeError(CouplingError):
+    """(s, kappa) outside kappa > 5 s^2 / 3: no NIG has these moments."""
+
+
+def skew_bound(kappa: float) -> float:
+    """Largest |s| an NIG with excess kurtosis kappa can have: sqrt(3 kappa / 5)."""
+    return float(np.sqrt(3.0 * kappa / 5.0))
+
+
+def params(s, kappa: float):
+    """(a, b, delta, m, gamma) of the standardised NIG, elementwise in s (kappa fixed); raises if any s is
+    inadmissible."""
+    s = np.asarray(s, dtype=float)
+    if not np.all(kappa > 5.0 * s * s / 3.0):
+        worst = float(s.flat[np.argmax(np.abs(s))]) if s.ndim else float(s)
+        raise InadmissibleShapeError(f"NIG needs excess kurtosis > 5 s^2 / 3: s = {worst:.4f}, kappa = {kappa:.4f} "
+                                     f"(|s| must stay below {skew_bound(kappa):.4f})")
     q = 3.0 / (kappa - 4.0 * s * s / 3.0)              # q = delta gamma
     rho = s * np.sqrt(q) / 3.0                         # rho = b / a
     a = np.sqrt(q) / (1.0 - rho * rho)
     b = rho * a
     gamma = a * np.sqrt(1.0 - rho * rho)
     delta = q / gamma
-    return NigShape(s=float(s), kappa=float(kappa), a=float(a), b=float(b), delta=float(delta),
-                    m=float(-delta * b / gamma))
+    return a, b, delta, -delta * b / gamma, gamma
+
+
+def shape_from_moments(s: float, kappa: float) -> NigShape:
+    a, b, delta, m, _ = params(s, kappa)
+    return NigShape(s=float(s), kappa=float(kappa), a=float(a), b=float(b), delta=float(delta), m=float(m))
+
+
+def log_mgf(s, kappa: float, u):
+    """ln E[e^(u eps)] elementwise for eps ~ NIG(s, kappa) standardised (s, u broadcast); NaN where u >= a - b.
+
+    Callers check the domain (u < a(s) - b(s)) themselves; this only evaluates.
+    """
+    a, b, delta, m, gamma = params(s, kappa)
+    u = np.asarray(u, dtype=float)
+    with np.errstate(invalid="ignore"):
+        root = np.sqrt((a - b - u) * (a + b + u))      # sqrt(a^2 - (b + u)^2), better conditioned for a >> 1
+    return m * u + delta * (gamma - root)
 
 
 def moments(a: float, b: float, delta: float, m: float) -> tuple[float, float, float, float]:
@@ -68,13 +99,17 @@ def sample(shape: NigShape, rng: np.random.Generator, n: int) -> np.ndarray:
     return shape.m + shape.b * v + np.sqrt(v) * rng.standard_normal(n)
 
 
-def quantile(shape: NigShape, u) -> np.ndarray:
-    """Quantile of eps by integrating the closed-form pdf on a fine grid (fast enough to sit in an optimiser)."""
-    f = pdf(shape, _X_GRID)
-    cdf = np.concatenate([[0.0], np.cumsum(0.5 * (f[1:] + f[:-1]) * np.diff(_X_GRID))])
+def quantile(shape: NigShape, u, wide: bool = False) -> np.ndarray:
+    """Quantile of eps by integrating the closed-form pdf on a fine grid (fast enough to sit in an optimiser).
+
+    wide: integrate over [-80, 80] instead of [-25, 25], for draws that reach u ~ 1e-7 at any admissible skew.
+    """
+    x = _X_WIDE if wide else _X_GRID
+    f = pdf(shape, x)
+    cdf = np.concatenate([[0.0], np.cumsum(0.5 * (f[1:] + f[:-1]) * np.diff(x))])
     cdf /= cdf[-1]
     keep = np.concatenate([[True], np.diff(cdf) > 0.0])
-    return np.interp(np.asarray(u, dtype=float), cdf[keep], _X_GRID[keep])
+    return np.interp(np.asarray(u, dtype=float), cdf[keep], x[keep])
 
 
 def trimmed_u(n: int, u_lo: float) -> np.ndarray:

@@ -1,23 +1,31 @@
 """Multi-expiry coupling study: fit the chain to one snapshot's monthly smiles, write the per-step table and plots.
 
 Model and method: docs/plans/covered_call_coupling_plan.md. Reads vol_fitter's latest ok fit; writes nothing
-to the database. Output in out/coupling/<name>_<snapshot>/: steps.csv (per step), lambda_scan.csv (the outer
-search over the memory decay lambda), before_after.csv when --baseline is given, and PNGs.
+to the database. Variants: A = exponential variance law on the clipped memory state, fixed skew; B = A plus the
+state-dependent skew s_k(h) = s0 + beta_k (clip(h) - E h_k). Strict by default: a run whose accepted fit has a
+binding guard stops there (later variants are not run) and prints where it binds.
+
+Output in out/coupling/<name>_<snapshot>/: <variant>_lam<lambda>/ (steps.csv, step plots), lam_sensitivity.csv,
+compare_runs.csv (per step: the --baseline runs and these), smile_T<n>.png (last expiry, input vs output),
+surface_<variant>.png.
 
 Usage:
-    python scripts/coupling_study.py --underlying .NDX
     python scripts/coupling_study.py --underlying .NDX --snapshot-ts "2026-12-19 04:15:11" --n-expiries 6 --paths 200000
-    python scripts/coupling_study.py --synthetic           # no database: a made-up NDX-like term structure
-    python scripts/coupling_study.py --lam 0.5             # fix lambda instead of fitting it
-    python scripts/coupling_study.py --baseline out/coupling/NDX_20261219_041511_linear_baseline.csv
+    python scripts/coupling_study.py --variants A --allow-mgf-binding      # diagnostics: accept binding fits
+    python scripts/coupling_study.py --search-lam                          # fit lambda (scan + bounded search)
+    python scripts/coupling_study.py --baseline linear=out/coupling/NDX_20261219_041511_linear_baseline.csv
+    python scripts/coupling_study.py --synthetic                           # no database: made-up NDX-like smiles
 """
 from __future__ import annotations
 
 import argparse
 import re
 import sys
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+
+import numpy as np
 
 import pandas as pd
 
@@ -25,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from vol_fitter.coupling import (CouplingConfig, CouplingError, calibrate, marginal_from_smile,  # noqa: E402
                                  steps_table, trials_table)
-from vol_fitter.coupling.report import plot_before_after, write_report  # noqa: E402
+from vol_fitter.coupling.report import plot_smile_at, plot_surface, write_report  # noqa: E402
 from vol_fitter.snapshot.expiry_filter import filter_expiries  # noqa: E402
 
 OUT_ROOT = Path(__file__).resolve().parents[1] / "out" / "coupling"
@@ -89,19 +97,34 @@ def synthetic_rows(n: int) -> tuple[pd.Timestamp, pd.DataFrame]:
     return snap, pd.DataFrame(rows)
 
 
-def before_after(table: pd.DataFrame, baseline_csv: Path) -> pd.DataFrame:
-    """Per step: vol RMS / max and trimmed skew of Y_k, a baseline run's (step, vol_rmse_pts, vol_max_pts,
-    model_skew_trim) vs this one's."""
-    base = pd.read_csv(baseline_csv)
-    if list(base["step"]) != list(table["step"]):
-        raise CouplingError(f"baseline steps {list(base['step'])} differ from this run's {list(table['step'])}")
-    return pd.DataFrame({
-        "step": table["step"], "expiry": table["expiry"],
-        "vol_rmse_before": base["vol_rmse_pts"], "vol_rmse_after": table["vol_rmse_pts"],
-        "vol_max_before": base["vol_max_pts"], "vol_max_after": table["vol_max_pts"],
-        "mkt_skew_trim": table["mkt_skew_trim"],
-        "model_skew_before": base["model_skew_trim"], "model_skew_after": table["model_skew_trim"],
-    })
+def compare_runs(baselines: dict[str, pd.DataFrame], runs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Per step k >= 2: vol RMS, vol max (|z| <= vol_z_max) and trimmed skew of Y_k for every run, the market's skew,
+    and beta_skew for runs with the skew tilt."""
+    tables = {**baselines, **runs}
+    ref = next(iter(tables.values()))
+    out = ref.loc[ref["step"] >= 2, ["step", "expiry"]].reset_index(drop=True)
+    out["mkt_skew_trim"] = ref.loc[ref["step"] >= 2, "mkt_skew_trim"].to_numpy()
+    for name, tab in tables.items():
+        tab = tab[tab["step"] >= 2].reset_index(drop=True)
+        if list(tab["step"]) != list(out["step"]):
+            raise CouplingError(f"{name}: steps {list(tab['step'])} differ from {list(out['step'])}")
+        out[f"{name}_rmse"] = tab["vol_rmse_pts"]
+        out[f"{name}_max"] = tab["vol_max_pts"]
+        out[f"{name}_skew"] = tab["model_skew_trim"]
+        if "skew_tilt" in tab and bool(tab["skew_tilt"].iloc[0]):
+            out[f"{name}_beta_skew"] = tab["beta_skew"]
+    return out
+
+
+def _variant_cfg(cfg: CouplingConfig, variant: str) -> CouplingConfig:
+    if variant not in ("A", "B"):
+        raise CouplingError(f"unknown variant {variant!r} (A or B)")
+    return replace(cfg, skew_tilt=variant == "B")
+
+
+def _bound_note(result) -> str:
+    bad = [st.k for st in result.steps[1:] if st.status != "ok"]
+    return f"\n(diagnostic: a guard binds at steps {bad})" if bad else ""
 
 
 def main() -> None:
@@ -112,14 +135,21 @@ def main() -> None:
     parser.add_argument("--paths", type=int, default=CouplingConfig.n_paths)
     parser.add_argument("--seed", type=int, default=CouplingConfig.seed)
     parser.add_argument("--synthetic", action="store_true", help="made-up smiles, no database")
-    parser.add_argument("--lam", type=float, default=None, help="fix the memory decay lambda (default: fitted)")
+    parser.add_argument("--variants", default="A,B", help="comma list of A, B (run in order; strict stops at a failure)")
+    parser.add_argument("--lam", type=float, default=CouplingConfig.lam, help="memory decay lambda, fixed")
+    parser.add_argument("--search-lam", action="store_true", help="fit lambda instead (scan + bounded search)")
+    parser.add_argument("--lam-sensitivity", default="0,1", help="variant A refitted at these lambdas ('' for none)")
+    parser.add_argument("--z1-cut", type=float, default=CouplingConfig.z1_cut, help="step 1 on |z| <= cut; <= 0: no cut")
+    parser.add_argument("--h-clip-q", type=float, default=CouplingConfig.h_clip_q, help="state clip quantile; <= 0: none")
     parser.add_argument("--allow-mgf-binding", action="store_true",
-                        help="diagnostics only: accept fits where the largest sigma sits on the MGF bound a - b")
-    parser.add_argument("--baseline", type=Path, default=None,
-                        help="a previous run's per-step CSV to compare against (before/after table and plot)")
+                        help="diagnostics only: accept fits where a guard binds (labelled in the status column)")
+    parser.add_argument("--baseline", action="append", default=[], metavar="NAME=CSV",
+                        help="an earlier run's steps.csv to compare against (repeatable)")
     args = parser.parse_args()
 
-    cfg = CouplingConfig(n_paths=args.paths, seed=args.seed,
+    cfg = CouplingConfig(n_paths=args.paths, seed=args.seed, lam=None if args.search_lam else args.lam,
+                         z1_cut=args.z1_cut if args.z1_cut > 0 else None,
+                         h_clip_q=args.h_clip_q if args.h_clip_q > 0 else None,
                          mgf_bind_margin=None if args.allow_mgf_binding else CouplingConfig.mgf_bind_margin)
     if args.synthetic:
         snap, rows = synthetic_rows(args.n_expiries)
@@ -127,43 +157,79 @@ def main() -> None:
     else:
         snap, rows = load_db(args.underlying, args.snapshot_ts, args.n_expiries, cfg)
         name = re.sub(r"[^A-Za-z0-9]+", "", args.underlying)
-
     marginals = [marginal_from_smile([r[p] for p in _PARAMS], float(r["T"]), float(r["forward"]),
                                      0.0 if pd.isna(r["smile_w"]) else float(r["smile_w"]), r["expiry_date"], cfg)
                  for _, r in rows.iterrows()]
-    result = calibrate(marginals, cfg, lam=args.lam)
-
     out_dir = OUT_ROOT / f"{name}_{snap:%Y%m%d_%H%M%S}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    table = steps_table(result)
-    table.to_csv(out_dir / "steps.csv", index=False)
-    trials = trials_table(result)
-    if not trials.empty:
-        trials.to_csv(out_dir / "lambda_scan.csv", index=False)
-    plots = write_report(result, out_dir)
-    compare = None
-    if args.baseline is not None:
-        compare = before_after(table, args.baseline)
-        compare.to_csv(out_dir / "before_after.csv", index=False)
-        plots.append(out_dir / "before_after.png")
-        plot_before_after(compare, plots[-1])
+    print(f"\n{args.underlying if not args.synthetic else 'synthetic'} @ {snap}, {len(rows)} expiries, "
+          f"{cfg.n_paths} paths, lambda {'fitted' if cfg.lam is None else cfg.lam}, z1 cut {cfg.z1_cut}, "
+          f"h clip q {cfg.h_clip_q}, {'diagnostic (guards may bind)' if args.allow_mgf_binding else 'strict'}")
 
-    with pd.option_context("display.width", 200, "display.max_columns", 30):
-        print(f"\n{args.underlying if not args.synthetic else 'synthetic'} @ {snap}, {len(rows)} expiries, "
-              f"{cfg.n_paths} paths; NIG shape s = {result.shape.s:.3f}, kappa = {result.shape.kappa:.3f} "
-              f"(W1 {result.shape_w1:.2e}); lambda = {result.lam:.4f}\n")
+    tag = "_diagnostic" if args.allow_mgf_binding else ""      # binding fits never pass for strict output
+    results, tables, plots, failed = {}, {}, [], None
+    for variant in [v.strip() for v in args.variants.split(",") if v.strip()]:
+        vcfg = _variant_cfg(cfg, variant)
+        try:
+            res = calibrate(marginals, vcfg)
+        except CouplingError as exc:
+            failed = (variant, str(exc))
+            print(f"\nrun {variant}: STOPPED, {exc}")
+            break
+        label = f"{variant}_lam{res.lam:g}{tag}"
+        results[variant], tables[variant] = res, steps_table(res)
+        run_dir = out_dir / label
+        run_dir.mkdir(exist_ok=True)
+        tables[variant].to_csv(run_dir / "steps.csv", index=False)
+        trials = trials_table(res)
         if not trials.empty:
-            print("lambda search (sum W1 and vol RMS per step, pts):")
-            print(trials.drop(columns="error").to_string(index=False, float_format="%.5g") + "\n")
-        print(table[["step", "expiry", "T", "tau", "mkt_atm_vol", "mkt_fwd_atm_vol", "v0", "c", "cond_atm_vol",
-                     "w1", "vol_rmse_pts", "vol_max_pts", "mkt_skew_trim", "model_skew_trim", "mgf_ratio", "status"]]
-              .to_string(index=False, float_format="%.5g"))
-        if compare is not None:
-            print(f"\nbefore ({args.baseline.name}) vs after:")
-            print(compare.to_string(index=False, float_format="%.4g"))
-    print(f"\nwrote {out_dir / 'steps.csv'}")
+            trials.to_csv(run_dir / "lambda_scan.csv", index=False)
+        plots += write_report(res, run_dir)
+        with pd.option_context("display.width", 250, "display.max_columns", 40):
+            print(f"\nrun {variant}: lambda {res.lam:.4f}; NIG s0 = {res.shape.s:.3f}, kappa0 = {res.shape.kappa:.3f}; "
+                  f"step 1 keeps {res.z1_mass:.6f} of the market mass, shift {res.z1_shift:.3e}")
+            print(tables[variant][["step", "expiry", "tau", "mkt_fwd_atm_vol", "v0", "c", "beta_skew", "cond_atm_vol",
+                                   "h_lo", "h_hi", "s_lo", "s_hi", "w1", "vol_rmse_pts", "vol_max_pts", "mkt_skew_trim",
+                                   "model_skew_trim", "mgf_ratio", "skew_ratio", "status"]]
+                  .to_string(index=False, float_format="%.4g"))
+
+    sens = [float(x) for x in args.lam_sensitivity.split(",") if x.strip()]
+    if sens:
+        rows_s = []
+        for lam in sens:
+            try:
+                res = calibrate(marginals, replace(_variant_cfg(cfg, "A"), lam=lam))
+                rows_s.append({"lam": lam, "sum_w1": sum(st.w1 for st in res.steps[1:]),
+                               **{f"rmse_step{st.k}": st.vol_rmse for st in res.steps[1:]},
+                               "binding_steps": " ".join(str(st.k) for st in res.steps[1:] if st.status != "ok"),
+                               "error": ""})
+            except CouplingError as exc:
+                rows_s.append({"lam": lam, "sum_w1": np.inf, "error": str(exc)})
+        sens_df = pd.DataFrame(rows_s)
+        sens_df.to_csv(out_dir / f"lam_sensitivity{tag}.csv", index=False)
+        print("\nrun A, lambda sensitivity:")
+        print(sens_df.to_string(index=False, float_format="%.4g", max_colwidth=160))
+
+    baselines = {}
+    for spec in args.baseline:
+        bname, _, csv = spec.partition("=")
+        baselines[bname] = pd.read_csv(csv)
+    if tables:
+        compare = compare_runs(baselines, tables)
+        compare.to_csv(out_dir / f"compare_runs{tag}.csv", index=False)
+        print("\nper step: vol RMS / max over |z| <= 2 (pts) and trimmed skew of Y_k")
+        print(compare.to_string(index=False, float_format="%.3f"))
+        j = len(marginals) - 1
+        note = "".join(sorted({_bound_note(r) for r in results.values()}))
+        plots.append(out_dir / f"smile_T{j + 1}{tag}.png")
+        plot_smile_at({f"run {v}": r for v, r in results.items()}, j, plots[-1], note=note)
+        for v, r in results.items():
+            plots.append(out_dir / f"surface_{v}{tag}.png")
+            plot_surface(r, f"run {v}", plots[-1], note=_bound_note(r))
     for p in plots:
         print(f"wrote {p}")
+    if failed:
+        sys.exit(f"run {failed[0]} stopped: a guard binds at the fit (see above)")
 
 
 if __name__ == "__main__":
