@@ -19,6 +19,7 @@ class NameRecord:
     group_name: str | None = None
     expiry_filter: str = "all"  # "all" | "monthly"
     timezone: str | None = None  # IANA zone for scheduled snap times
+    parent_name: str | None = None  # coupled to this name: surface from its fit via the strategy script
     name_id: int | None = None  # set when read back from the database, ignored on insert
 
 

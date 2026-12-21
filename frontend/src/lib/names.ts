@@ -16,6 +16,7 @@ export interface PendingName {
   expiry_filter: ExpiryFilter;
   active: boolean;
   timezone: string;               // IANA zone; pre-filled from the look-up's guess
+  parent_name: string;            // "" = not coupled
 }
 
 export type PendingState = "looking" | "notfound" | "choose" | "ready";
@@ -32,7 +33,7 @@ export function parseRics(text: string): { rics: string[]; bad: string[] } {
 export function newPending(ric: string, lookupJob: number | null): PendingName {
   return {
     ric, lookupJob, lookup: null, lookupError: "", chain: "", display_name: "", group_name: "",
-    expiry_filter: "all", active: true, timezone: "",
+    expiry_filter: "all", active: true, timezone: "", parent_name: "",
   };
 }
 

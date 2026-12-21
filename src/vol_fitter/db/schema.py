@@ -40,6 +40,8 @@ names = Table(
     Column("group_name", String(32)),        # free-form tag for bulk selection, e.g. "US index"
     Column("expiry_filter", String(16)),     # "all" (default) | "monthly": which listed expiries to snap
     Column("timezone", String(64)),          # IANA zone the schedule's local times are in; NULL = never fires
+    Column("parent_name", String(32)),       # coupled: its surface is modelled from this name's latest fit by its
+                                             # strategy script (strategies/<name>.py), not fitted to quotes
     Column("created_ts", DateTime),
     Column("deleted_ts", DateTime),          # soft delete: hidden everywhere, data kept; re-registering revives it
 )

@@ -1,5 +1,5 @@
 import type { SmileOut, XMode } from "../types";
-import { type ZParams, fittedParams, fittedW, volAtDelta, zOf } from "./zquad";
+import { type ZParams, fittedParams, fittedW, normCdf, volAtDelta, volAtZ, zOf } from "./zquad";
 
 export interface Pt {
   x: number;
@@ -66,16 +66,30 @@ export function fittedCurve(s: SmileOut, mode: XMode): Pt[] {
   return p ? modelCurve(s, p, fittedW(s), mode) : [];
 }
 
-/** Any smile params p (width w) evaluated at s's out-of-the-money strikes, at s's own forward deltas. */
+/** Any smile params p (width w) evaluated at s's out-of-the-money strikes, at s's own forward deltas; with no quotes
+ *  (a coupled name's modelled surface) on a grid of z = Φ⁻¹(call Δ) over |z| ≤ 2.5 instead. */
 export function modelCurve(s: SmileOut, p: ZParams, w: number, mode: XMode): Pt[] {
   const q = s.quotes;
   const F = forwardOf(s);
+  if (q.strike.length === 0) return gridCurve(p, w, F, s.T ?? 0, mode);
   const out: Pt[] = [];
   for (let i = 0; i < q.strike.length; i++) {
     const [k, c, d] = [q.strike[i], q.is_call[i], q.fwd_delta[i]];
     if (c !== k >= F || d == null) continue;
     const x = mode === "strike" ? k : mode === "moneyness" ? k / F : xOfCallDelta(mode, d);
     out.push({ x, y: volAtDelta(p, d, w), strike: k, isCall: c });
+  }
+  return out.sort((a, b) => a.x - b.x);
+}
+
+function gridCurve(p: ZParams, w: number, F: number, T: number, mode: XMode): Pt[] {
+  if (!(T > 0)) return [];
+  const out: Pt[] = [];
+  for (let i = 0; i <= 100; i++) {
+    const z = -2.5 + 0.05 * i, vol = volAtZ(p, z, w);
+    const strike = F * Math.exp(-z * vol * Math.sqrt(T) + 0.5 * vol * vol * T);
+    const x = mode === "strike" ? strike : mode === "moneyness" ? strike / F : mode === "z" ? -z : 1 - normCdf(z);
+    out.push({ x, y: vol, strike, isCall: strike >= F });
   }
   return out.sort((a, b) => a.x - b.x);
 }

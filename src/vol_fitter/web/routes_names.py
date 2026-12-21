@@ -24,9 +24,25 @@ router = APIRouter(prefix="/api/names", tags=["names"])
 def _out(r: NameRecord, last: dict[int, datetime]) -> NameOut:
     return NameOut(
         name_id=r.name_id, name=r.name, chain_ric=r.chain_ric, display_name=r.display_name, active=r.active,
-        group_name=r.group_name, expiry_filter=r.expiry_filter, timezone=r.timezone,
+        group_name=r.group_name, expiry_filter=r.expiry_filter, timezone=r.timezone, parent_name=r.parent_name,
         last_snapshot_ts=last.get(r.name_id),
     )
+
+
+def _check_parent(repo: VolFitterRepository, name: str, parent: str | None) -> None:
+    """A parent must be registered, not the name itself, and not coupled itself (one level of coupling)."""
+    if parent is None:
+        return
+    if parent == name:
+        raise HTTPException(status_code=400, detail=f"{name} can't be coupled to itself.")
+    rec = repo.get_name(parent)
+    if rec is None:
+        raise HTTPException(status_code=400, detail=f"Parent '{parent}' isn't registered.")
+    if rec.parent_name:
+        raise HTTPException(status_code=400, detail=f"{parent} is coupled itself (to {rec.parent_name}).")
+    children = [r.name for r in repo.list_names() if r.parent_name == name]
+    if children:
+        raise HTTPException(status_code=400, detail=f"{name} is a parent of {', '.join(children)}.")
 
 
 @router.get("", response_model=list[NameOut])
@@ -42,6 +58,8 @@ def register_names(body: list[NameIn], repo: VolFitterRepository = Depends(get_r
     if taken:
         raise HTTPException(status_code=409, detail=f"Already registered: {', '.join(taken)}.")
     for n in body:
+        _check_parent(repo, n.name, n.parent_name)
+    for n in body:
         repo.get_or_create_name_id(NameRecord(**n.model_dump()))
     last = repo.last_snapshot_times()
     return [_out(repo.get_name(n.name), last) for n in body]
@@ -50,7 +68,10 @@ def register_names(body: list[NameIn], repo: VolFitterRepository = Depends(get_r
 @router.patch("/{name}", response_model=NameOut)
 def edit_name(name: str, patch: NamePatch, repo: VolFitterRepository = Depends(get_repo)) -> NameOut:
     require_name(repo, name)
-    record = repo.update_name(name, **patch.model_dump(exclude_unset=True))
+    fields = patch.model_dump(exclude_unset=True)
+    if "parent_name" in fields:
+        _check_parent(repo, name, fields["parent_name"])
+    record = repo.update_name(name, **fields)
     return _out(record, repo.last_snapshot_times())
 
 

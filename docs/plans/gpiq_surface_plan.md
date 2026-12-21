@@ -210,3 +210,14 @@ Results (`out/gpiq/NDX_20261219_041511_test/`):
 - NDX on the grid matches the monthly market smiles to 0.8–1.3 pts RMS (|z| ≤ 2), as run A does; the weekly nodes'
   ATM vols are within 0.3 pt of the interpolated input, except the first node (2026-12-28, five sessions): 16.5 %
   against 19.6 %. NIG pieces that short carry more of the variance in the tails.
+
+## Coupled names (2026-12-22, branch claude/coupled-etf)
+
+The test run is now a general mechanism. A name gets `names.parent_name` (Underlyings: "Coupled to") and a Python
+strategy script, `strategies/<name>.py` (see strategies/README.md). Fitting a coupled name runs the script on the
+parent's latest fit (orchestration/coupled_run.py: run A chain cached per snapshot, NIG sub-stepped paths at the
+strategy's dates, conditional call tables, vectorised book in etf/book.py) and stores the smile fitted to the simulated
+NAVs as its maturity_params (fit_method "coupled") at the parent's snapshot_ts. The Coupled tab edits the script,
+previews or fits, and shows each run. Coupled names are left out of group marks and the dynamics panel.
+GPIQ as "sell 5% of the holding in 4-week ATM calls every Friday" from the test ladder gives ATM 17.3 / 19.2 / 19.8 /
+20.2 / 20.5 / 20.8% at the six monthlies (NDX 19.6 – 22.7%), 200k paths, 113 s.

@@ -42,7 +42,9 @@ class FitQueriesMixin:
         return df.drop_duplicates("expiry_date", keep="first").reset_index(drop=True)
 
     def fetch_marks(self, before: datetime, lookback_days: float) -> pd.DataFrame:
-        """Every name's latest fit strictly before `before` (within lookback_days): one row per ok expiry.
+        """Every quoted name's latest fit strictly before `before` (within lookback_days): one row per ok expiry.
+
+        Coupled names are left out: their surfaces are modelled, so they mustn't move the group's marks.
 
         Columns: name_id, group_name, snapshot_ts, T, skew, kappa_put, kappa_call, pct_inside.
         """
@@ -52,7 +54,7 @@ class FitQueriesMixin:
                    mp.c.kappa_call, mp.c.pct_inside)
             .select_from(mp.join(n, n.c.name_id == mp.c.name_id))
             .where(mp.c.snapshot_ts < before, mp.c.snapshot_ts >= before - timedelta(days=lookback_days),
-                   mp.c.fit_status == "ok", n.c.deleted_ts.is_(None))
+                   mp.c.fit_status == "ok", n.c.deleted_ts.is_(None), n.c.parent_name.is_(None))
         )
         df = pd.read_sql(query, self.engine)
         if df.empty:
