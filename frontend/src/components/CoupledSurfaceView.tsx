@@ -40,6 +40,7 @@ const LOG_COLS: { key: string; label: string; title: string }[] = [
 /** One coupled run: the name's smiles against its parent's, the ATM term structure, the parameters, the book and
  *  the trade log, as the GPIQ tab shows its test run. */
 export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
+  const onOwn = !!s.on_snapshot_ts;
   const [expiry, setExpiry] = useState(s.expiries[0]?.expiry ?? "");
   const [xMode, setXMode] = useState<CX>("delta");
   const ex = s.expiries.find((e) => e.expiry === expiry) ?? s.expiries[0];
@@ -119,6 +120,9 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
                 <th title="RMS of vol_fitter's smile against the simulated vols, |z| ≤ 2.5">fit RMS</th>
                 <th>forward</th>
                 <th title="Mean simulated NAV against today's NAV grown at the discount rate less the fee (0 with no distributions)">fwd check</th>
+                {onOwn && <th title="The model's forward at the name's own spot (its forward ratio times that spot)">model F</th>}
+                {onOwn && <th title="The div repo forward at the name's own spot, what its quotes and this surface are shown on">div repo F</th>}
+                {onOwn && <th title="Model forward against the div repo's: the script's distributions should match the dividends">model − div repo</th>}
               </tr>
             </thead>
             <tbody>
@@ -134,6 +138,10 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
                   <td className="mono">{e.fit_rmse_pts.toFixed(2)} pts</td>
                   <td className="mono">{e.forward.toFixed(2)}</td>
                   <td className="mono">{pct(e.forward_check, 2)}%</td>
+                  {onOwn && <td className="mono">{e.model_forward?.toFixed(2) ?? "—"}</td>}
+                  {onOwn && <td className="mono">{e.div_repo_forward?.toFixed(2) ?? "—"}</td>}
+                  {onOwn && <td className="mono">{e.model_forward && e.div_repo_forward
+                    ? `${(1e4 * (e.model_forward / e.div_repo_forward - 1)).toFixed(1)} bp` : "—"}</td>}
                 </tr>
               ))}
             </tbody>

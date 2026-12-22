@@ -78,7 +78,7 @@ class ScriptIn(BaseModel):
 
 class CoupledRunRequest(BaseModel):
     mode: Literal["preview", "latest", "snapshot"] = "preview"   # preview writes files only; the others the fit
-    snapshot_ts: datetime | None = None                          # a parent snapshot, with mode "snapshot"
+    snapshot_ts: datetime | None = None   # mode "snapshot": a parent snapshot, or its own if it's on div repo
 
 
 class StartCall(BaseModel):
@@ -98,6 +98,8 @@ class CoupledExpiry(BaseModel):
     fit_rmse_pts: float
     forward: float
     forward_check: float             # E[NAV_T] against NAV_0 e^(-fee T) / DF_T, minus 1 (0 without distributions)
+    model_forward: float | None = None      # on a div repo run: the model's forward at the name's own spot
+    div_repo_forward: float | None = None   # ... and its div repo forward there
     points: SmileCurve
     curve: SmileCurve
     parent_curve: SmileCurve
@@ -120,6 +122,8 @@ class CoupledSurface(BaseModel):
     start: list[StartCall]
     log: list[dict]
     expiries: list[CoupledExpiry]
+    on_snapshot_ts: datetime | None = None   # a div repo run: stored at the name's own snapshot, not the parent's
+    on_spot: float | None = None
 
 
 def _coupled(repo: VolFitterRepository, name: str):
@@ -209,9 +213,11 @@ def surface(name: str, run: str, repo: VolFitterRepository = Depends(get_repo)) 
         expiries.append(CoupledExpiry(
             expiry=e["expiry"], T=e["T"], w=e["w"], params=list(e["params"]), parent_params=list(e["parent_params"]),
             fit_rmse_pts=e["fit_rmse_pts"], forward=e["forward"], forward_check=e["forward_check"],
+            model_forward=e.get("model_forward"), div_repo_forward=e.get("div_repo_forward"),
             points=_points(e["k"], e["vol"], e["T"]), curve=_curve(e["params"], e["w"], e["T"]),
             parent_curve=_curve(e["parent_params"], e["w"], e["T"]),
             parent_model=_points(k_mkt, [np.nan if v is None else v for v in e["parent_model"]], e["T"])))
     keys = ("name", "parent", "snapshot_ts", "written", "spot", "nav0", "price", "fee", "n_paths", "n_nodes",
             "assumptions", "start", "log")
-    return CoupledSurface(run=run, expiries=expiries, **{k: d[k] for k in keys})
+    return CoupledSurface(run=run, expiries=expiries, on_snapshot_ts=d.get("on_snapshot_ts"), on_spot=d.get("on_spot"),
+                          **{k: d[k] for k in keys})

@@ -167,7 +167,7 @@ export function UnderlyingsPage({ names, onNamesChanged, onOpenInPlots }: Props)
     await api.registerNames(rows.map((r) => ({
       name: r.ric, chain_ric: r.chain, display_name: r.display_name || null,
       group_name: r.group_name || null, expiry_filter: r.expiry_filter, active: r.active, timezone: r.timezone || null,
-      parent_name: r.parent_name || null,
+      parent_name: r.parent_name || null, currency: r.currency || null, forward_source: r.forward_source,
     })));
     const done = new Set(rows.map((r) => r.ric));
     setPending((all) => all.filter((r) => !done.has(r.ric)));

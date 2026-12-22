@@ -16,8 +16,12 @@ ENGINE_NOTES = [
 Z_GRID = np.linspace(-2.5, 2.5, 51)
 
 
-def surface_json(name, strategy, parent, run, nodes, T, paths, carry, monthly, cfg, written: bool):
-    """(JSON text, maturity_params rows) for the surface dates of a strategy run."""
+def surface_json(name, strategy, parent, run, nodes, T, paths, carry, monthly, cfg, written: bool, on: dict | None = None):
+    """(JSON text, maturity_params rows) for the surface dates of a strategy run.
+
+    on: the coupled name's own snapshot the surface is stored at, when it is on its div repo forward --
+    {"snapshot_ts", "spot", "div_repo_forward": expiry -> F}. Each expiry then also carries the model's forward at that
+    spot (its forward ratio times the spot) next to the div repo's."""
     scale = 1.0 if strategy.price is None else strategy.price / run.nav0
     expiries, rows = [], []
     for i, d in enumerate(run.surface):
@@ -36,7 +40,9 @@ def surface_json(name, strategy, parent, run, nodes, T, paths, carry, monthly, c
                          "fit_rmse_pts": rmse, "forward": F * scale, "forward_ratio": F / run.nav0,
                          "forward_check": float(fwd_check), "parent_params": fit.params,
                          "parent_model": [None if not np.isfinite(v) else float(v) for v in mdl],
-                         "parent_market": mkt.tolist()})
+                         "parent_market": mkt.tolist(),
+                         **({"model_forward": on["spot"] * F / run.nav0,
+                             "div_repo_forward": on["div_repo_forward"](d)} if on else {})})
     doc = {
         "name": name, "parent": parent.name, "snapshot_ts": parent.snapshot_ts.isoformat(), "written": written,
         "spot": parent.spot, "nav0": run.nav0, "price": run.nav0 * scale, "fee": strategy.fee,
@@ -45,5 +51,7 @@ def surface_json(name, strategy, parent, run, nodes, T, paths, carry, monthly, c
         "start": [{**s, "expiry": str(s["expiry"])} for s in run.start],
         "log": [{**r, "date": str(r["date"])} for r in run.log],
         "expiries": expiries,
+        "on_snapshot_ts": on["snapshot_ts"].isoformat() if on else None,
+        "on_spot": on["spot"] if on else None,
     }
     return json.dumps(doc, default=float), rows

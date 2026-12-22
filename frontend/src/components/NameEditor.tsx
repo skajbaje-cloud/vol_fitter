@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { CHAIN_RE } from "../lib/names";
 import { allZones, offsetLabel, tzAbbr } from "../lib/tz";
-import type { ChainCandidate, ExpiryFilter } from "../types";
+import type { ChainCandidate, ExpiryFilter, ForwardSource } from "../types";
 import { Seg } from "./Seg";
 
 export interface NameDraft {
   chain: string; display_name: string; group_name: string; expiry_filter: ExpiryFilter; timezone: string;
   parent_name: string;            // "" = not coupled
+  currency: string;               // "" = none set
+  forward_source: ForwardSource;
 }
 
 export interface CheckView { busy: boolean; text: string; warn?: boolean }
@@ -22,6 +24,11 @@ interface Props {
   onCheck: () => void;
   actions: ReactNode;
 }
+
+const FORWARD_OPTIONS = [
+  { value: "implied" as const, label: "Implied" },
+  { value: "div_repo" as const, label: "Div repo" },
+];
 
 const EXPIRY_OPTIONS = [
   { value: "all" as const, label: "All listed" },
@@ -76,6 +83,13 @@ export function NameEditor({ id, value, candidates, groups, parents, check, onCh
           <span className={zoneOk ? "muted" : "warn-text"}>{zoneHint}</span></label>
         <div className="field"><span className="field-label">Expiries</span>
           <Seg label="Expiries" value={value.expiry_filter} options={EXPIRY_OPTIONS} onChange={(v) => set({ expiry_filter: v })} /></div>
+        <label className="field"><span className="field-label">Currency</span>
+          <input value={value.currency} placeholder="USD" maxLength={3} aria-label="Currency"
+            onChange={(e) => set({ currency: e.target.value.trim().toUpperCase() })} />
+          <span className={!value.currency || /^[A-Z]{3}$/.test(value.currency) ? "muted" : "warn-text"}>Picks the discount curve (Div repo tab)</span></label>
+        <div className="field"><span className="field-label">Forward</span>
+          <Seg label="Forward" value={value.forward_source} options={FORWARD_OPTIONS} onChange={(v) => set({ forward_source: v })} />
+          <span className="muted">{value.forward_source === "div_repo" ? "Fits use the div repo forward at each snapshot's spot" : "Fits use the snapshot's put-call parity forward"}</span></div>
         <label className="field"><span className="field-label">Coupled to</span>
           <select value={value.parent_name} aria-label="Coupled to" onChange={(e) => set({ parent_name: e.target.value })}>
             <option value="">Not coupled: fitted to its own quotes</option>

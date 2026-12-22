@@ -25,7 +25,7 @@ def _out(r: NameRecord, last: dict[int, datetime]) -> NameOut:
     return NameOut(
         name_id=r.name_id, name=r.name, chain_ric=r.chain_ric, display_name=r.display_name, active=r.active,
         group_name=r.group_name, expiry_filter=r.expiry_filter, timezone=r.timezone, parent_name=r.parent_name,
-        last_snapshot_ts=last.get(r.name_id),
+        currency=r.currency, forward_source=r.forward_source or "implied", last_snapshot_ts=last.get(r.name_id),
     )
 
 

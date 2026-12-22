@@ -29,9 +29,11 @@ class ParentFit:
         return self.snapshot_ts.date()
 
 
-def latest_fitted_ts(repo: VolFitterRepository, name_id: int) -> datetime:
-    """The parent's newest snapshot with any ok fit."""
+def latest_fitted_ts(repo: VolFitterRepository, name_id: int, at_or_before: datetime | None = None) -> datetime:
+    """The parent's newest snapshot with any ok fit (taken no later than at_or_before, if given)."""
     for ts in repo.list_snapshot_timestamps(name_id):
+        if at_or_before is not None and pd.Timestamp(ts) > pd.Timestamp(at_or_before):
+            continue
         if (repo.fetch_maturity_params(name_id, ts)["fit_status"] == "ok").any():
             return pd.Timestamp(ts).to_pydatetime()
     raise CouplingError("the parent has no snapshot with an ok fit")
@@ -59,6 +61,9 @@ def load_parent(repo: VolFitterRepository, name: str, snapshot_ts: datetime | No
     snap = repo.fetch_snapshot(rec.name_id, ts)
     if df.empty or not snap or snap.get("spot") is None:
         raise CouplingError(f"no fitted snapshot of {name} at {ts}")
+    if "forward_source" in df and (df["forward_source"] == "div_repo").any():   # fitted on its div repo forward
+        from vol_fitter.div_repo.source import on_forward
+        _, df, _ = on_forward(repo, rec, pd.Timestamp(ts).to_pydatetime(), pd.DataFrame(), df, "div_repo")
     fits = monthly_fits(df, rec.timezone)
     if not fits:
         raise CouplingError(f"{name} @ {ts}: its first monthly isn't fitted ok")

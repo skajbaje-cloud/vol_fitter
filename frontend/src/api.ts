@@ -1,6 +1,7 @@
 import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
+  DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -41,8 +42,9 @@ export const api = {
   snapshots: (name: string) => request<string[]>(`api/names/${enc(name)}/snapshots`),
   maturities: (name: string, snapshot: string) =>
     cached<string[]>(`api/names/${enc(name)}/snapshots/${enc(snapshot)}/maturities`),
-  smile: (name: string, snapshot: string, expiry: string) =>
-    cached<SmileOut>(`api/smile?${new URLSearchParams({ name, snapshot_ts: snapshot, expiry })}`),
+  /** forward left out: the one the expiry was fitted on (the name's own setting if it isn't fitted). */
+  smile: (name: string, snapshot: string, expiry: string, forward?: ForwardSource) =>
+    cached<SmileOut>(`api/smile?${new URLSearchParams({ name, snapshot_ts: snapshot, expiry, ...(forward ? { forward } : {}) })}`),
   jobs: () => request<JobOut[]>("api/jobs"),
   job: (id: number) => request<JobOut>(`api/jobs/${id}`),
   runSnapshots: (names: string[]) => post<JobOut[]>("api/snapshots/run", { names }),
@@ -88,6 +90,13 @@ export const api = {
   runCoupled: (name: string, mode: CoupledRunMode) => post<JobOut>(`api/coupled/${enc(name)}/run`, { mode }),
   coupledRuns: (name: string) => request<ReportOut[]>(`api/coupled/${enc(name)}/runs`),
   coupledSurface: (name: string, run: string) => request<CoupledSurface>(`api/coupled/${enc(name)}/runs/${enc(run)}`),
+  /** Every version, newest first; key is a currency for discount curves, a name for repo and divs. */
+  divRepoVersions: (kind: DivRepoKind, key: string) => request<DivRepoVersion[]>(`api/div-repo/${kind}/${enc(key)}`),
+  saveDivRepo: (kind: DivRepoKind, key: string, body: DivRepoVersionIn) => post<DivRepoVersion>(`api/div-repo/${kind}/${enc(key)}`, body),
+  divRepoCurrencies: () => request<string[]>("api/div-repo/currencies"),
+  /** A snapshot's implied forwards next to the div repo's (its latest snapshot if none is given). */
+  divRepoForward: (name: string, snapshot?: string) =>
+    request<DivRepoForward>(`api/div-repo/forward?${new URLSearchParams({ name, ...(snapshot ? { snapshot_ts: snapshot } : {}) })}`),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
 };

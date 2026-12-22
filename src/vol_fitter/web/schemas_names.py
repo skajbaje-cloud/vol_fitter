@@ -14,6 +14,8 @@ CHAIN_PATTERN = r"^[A-Za-z0-9.^=_\-#*+:]{1,64}$"
 
 Ric = Field(pattern=RIC_PATTERN)
 ExpiryFilter = Literal["all", "monthly"]
+ForwardSource = Literal["implied", "div_repo"]
+CURRENCY_PATTERN = r"^[A-Z]{3}$"
 
 
 @lru_cache(maxsize=1)
@@ -40,6 +42,8 @@ class NameOut(BaseModel):
     expiry_filter: ExpiryFilter = "all"
     timezone: str | None = None
     parent_name: str | None = None    # coupled: surface modelled from this name's fit by strategies/<name>.py
+    currency: str | None = None       # picks the discount curve of a div repo forward
+    forward_source: ForwardSource = "implied"   # the forward its fits use
     last_snapshot_ts: datetime | None = None
 
 
@@ -52,6 +56,8 @@ class NameIn(BaseModel):
     active: bool = True
     timezone: TimeZone = None
     parent_name: str | None = Field(default=None, pattern=RIC_PATTERN)
+    currency: str | None = Field(default=None, pattern=CURRENCY_PATTERN)
+    forward_source: ForwardSource = "implied"
 
 
 class NamePatch(BaseModel):
@@ -62,6 +68,8 @@ class NamePatch(BaseModel):
     active: bool | None = None
     timezone: TimeZone = None
     parent_name: str | None = Field(default=None, pattern=RIC_PATTERN)   # null: not coupled
+    currency: str | None = Field(default=None, pattern=CURRENCY_PATTERN)
+    forward_source: ForwardSource | None = None
 
 
 class LookupRequest(BaseModel):

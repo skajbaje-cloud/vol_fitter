@@ -8,6 +8,9 @@ modelled instead: its strategy script is run on simulated paths of the parent, c
    files only; **Fit** also stores the surface as the name's fit, so Plots and the rest of the console show it.
    The Fit button in Underlyings does the same for one name; *Fit N* on a selection skips a coupled name whose
    parent has no newer fit.
+3. To see the name's own quotes against its modelled surface, give it a currency and set **Forward** = Div repo
+   (Underlyings), enter its dividends and repo in the **Div repo** tab, and snap it. A Fit then lands on its own latest
+   snapshot, on the div repo forward. With Forward = Implied it lands at the parent's snapshot, with no quotes.
 
 ## The script
 

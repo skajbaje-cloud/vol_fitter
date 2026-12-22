@@ -131,7 +131,9 @@ export function CoupledPage() {
                 {runs.map((r) => <option key={r.run} value={r.run}>{runLabel(r)}</option>)}
               </select>
             ) : <span className="muted">none yet: Preview runs the script without storing anything.</span>}
-            {surf && <span className="muted">{surf.written ? "stored as the fit" : "preview"} · {surf.parent} @ {fmtTs(surf.snapshot_ts).slice(0, 16)} · {surf.n_paths.toLocaleString()} paths · {surf.n_nodes} dates</span>}
+            {surf && <span className="muted">{surf.written ? "stored as the fit" : "preview"}
+              {surf.on_snapshot_ts ? ` at ${surf.name} @ ${fmtTs(surf.on_snapshot_ts).slice(0, 16)} on its div repo forward, from` : " ·"}
+              {" "}{surf.parent} @ {fmtTs(surf.snapshot_ts).slice(0, 16)} · {surf.n_paths.toLocaleString()} paths · {surf.n_nodes} dates</span>}
           </div>
           {surf && surf.assumptions.length > 0 && <ul className="note gpiq-assumptions">{surf.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
         </div>

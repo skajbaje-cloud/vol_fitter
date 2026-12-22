@@ -1,0 +1,76 @@
+"""Put a snapshot on the forward a fit or a view asks for: implied (as stored) or div repo (built here).
+
+The stored quotes keep their implied-forward IVs. On div repo, every expiry's forward and discount factor are
+rebuilt from the snapshot's own spot and the div repo in force on its date, and the quotes' IVs and deltas are
+recomputed from them; nothing is written back.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+
+import numpy as np
+import pandas as pd
+
+from vol_fitter.db.models import NameRecord
+from vol_fitter.db.repository import VolFitterRepository
+from vol_fitter.div_repo.models import FORWARD_SOURCES, Curve, Div, DivRepo, DivRepoError
+from vol_fitter.pricing.black76_pricer import Black76Pricer
+from vol_fitter.pricing.models import ForwardResult
+
+
+def check_source(source: str | None) -> str:
+    source = source or "implied"
+    if source not in FORWARD_SOURCES:
+        raise DivRepoError(f"unknown forward source '{source}' (implied | div_repo)")
+    return source
+
+
+def load_div_repo(repo: VolFitterRepository, rec: NameRecord, on: date) -> DivRepo:
+    """The div repo in force on `on`. A discount curve is required; no repo means zero repo, no divs means none."""
+    if not rec.currency:
+        raise DivRepoError(f"{rec.name} has no currency set, so no discount curve to use")
+    disc = repo.div_repo_version_at("discount", rec.currency, on)
+    if disc is None:
+        raise DivRepoError(f"no {rec.currency} discount curve as of {on}")
+    rv = repo.div_repo_version_at("repo", rec.name_id, on)
+    dv = repo.div_repo_version_at("divs", rec.name_id, on)
+    divs = tuple(Div(r["ex_date"], float(r["amount"]), r["kind"])
+                 for r in (repo.div_repo_rows("divs", dv["version_id"]) if dv else []))
+    return DivRepo(
+        asof=on, currency=rec.currency,
+        discount=Curve.of(repo.div_repo_rows("discount", disc["version_id"]), disc["version_id"]),
+        repo=Curve.of(repo.div_repo_rows("repo", rv["version_id"]), rv["version_id"]) if rv else Curve.zero(),
+        divs=divs, divs_version_id=dv["version_id"] if dv else None)
+
+
+def div_repo_maturities(dr: DivRepo, spot: float, mats: pd.DataFrame) -> pd.DataFrame:
+    """mats with forward and discount_factor replaced by the div repo's at `spot`."""
+    out = mats.copy()
+    expiries = pd.to_datetime(out["expiry_date"]).values.astype("datetime64[D]")
+    out["forward"] = dr.forward(spot, expiries)
+    out["discount_factor"] = dr.discount_factor(expiries)
+    return out
+
+
+def reprice(quotes: pd.DataFrame, mats: pd.DataFrame) -> pd.DataFrame:
+    """quotes' IVs and greeks recomputed on mats' forward and discount factor (vol time T from mats)."""
+    if quotes.empty:
+        return quotes
+    fwds = [ForwardResult(r.expiry_date, float(r.T), float(r.forward), float(r.discount_factor), 0, 0,
+                          float("nan"), float("nan")) for r in mats.itertuples()]
+    out = Black76Pricer().price_quotes(quotes, fwds)
+    return out.drop(columns=["forward", "discount_factor"])
+
+
+def on_forward(repo: VolFitterRepository, rec: NameRecord, snapshot_ts: datetime, quotes: pd.DataFrame,
+               mats: pd.DataFrame, source: str | None) -> tuple[pd.DataFrame, pd.DataFrame, DivRepo | None]:
+    """(quotes, maturities, the div repo used or None) on the asked forward."""
+    if check_source(source) == "implied":
+        return quotes, mats, None
+    snap = repo.fetch_snapshot(rec.name_id, snapshot_ts) or {}
+    spot = snap.get("spot")
+    if spot is None or not np.isfinite(spot):
+        raise DivRepoError(f"{rec.name} @ {snapshot_ts} has no spot to build a div repo forward from")
+    dr = load_div_repo(repo, rec, pd.Timestamp(snapshot_ts).date())
+    mats = div_repo_maturities(dr, float(spot), mats)
+    return reprice(quotes, mats), mats, dr

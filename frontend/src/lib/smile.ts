@@ -66,12 +66,13 @@ export function fittedCurve(s: SmileOut, mode: XMode): Pt[] {
   return p ? modelCurve(s, p, fittedW(s), mode) : [];
 }
 
-/** Any smile params p (width w) evaluated at s's out-of-the-money strikes, at s's own forward deltas; with no quotes
- *  (a coupled name's modelled surface) on a grid of z = Φ⁻¹(call Δ) over |z| ≤ 2.5 instead. */
+/** Any smile params p (width w) evaluated at s's out-of-the-money strikes, at s's own forward deltas; with no quotes,
+ *  or for a coupled name's modelled surface (not fitted to its quotes, which may be few), on a grid of
+ *  z = Φ⁻¹(call Δ) over |z| ≤ 2.5 instead. */
 export function modelCurve(s: SmileOut, p: ZParams, w: number, mode: XMode): Pt[] {
   const q = s.quotes;
   const F = forwardOf(s);
-  if (q.strike.length === 0) return gridCurve(p, w, F, s.T ?? 0, mode);
+  if (q.strike.length === 0 || s.params.fit_method === "coupled") return gridCurve(p, w, F, s.T ?? 0, mode);
   const out: Pt[] = [];
   for (let i = 0; i < q.strike.length; i++) {
     const [k, c, d] = [q.strike[i], q.is_call[i], q.fwd_delta[i]];

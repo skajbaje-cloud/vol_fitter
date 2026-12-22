@@ -38,7 +38,10 @@ class Black76Pricer:
         return s / np.sqrt(T)
 
     def price_quotes(self, quotes: pd.DataFrame, forwards: list[ForwardResult]) -> pd.DataFrame:
-        """Join quotes to their expiry's forward/DF and price bid+ask in bulk."""
+        """Join quotes to their expiry's forward/DF and price bid+ask in bulk.
+
+        Quotes of an expiry with no forward are kept, unpriced (no IV or greeks), after the priced ones: a forward
+        built later (div repo) can still price them."""
         if not forwards:
             logger.warning("no forward results supplied; returning quotes unpriced")
             return quotes.copy()
@@ -52,9 +55,9 @@ class Black76Pricer:
             }
         )
         df = quotes.drop(columns=["T"], errors="ignore").merge(fwd_df, on="expiry_date", how="inner")
-        dropped = len(quotes) - len(df)
-        if dropped:
-            logger.warning("%d/%d quotes dropped: no forward result for their expiry", dropped, len(quotes))
+        unpriced = quotes[~quotes["expiry_date"].isin(fwd_df["expiry_date"])]
+        if len(unpriced):
+            logger.warning("%d/%d quotes left unpriced: no forward result for their expiry", len(unpriced), len(quotes))
 
         F = df["forward"].to_numpy()
         K = df["strike"].to_numpy()
@@ -75,4 +78,4 @@ class Black76Pricer:
         if n_unpriced:
             logger.warning("%d bid/ask sides could not be assigned an implied vol", n_unpriced)
 
-        return df
+        return pd.concat([df, unpriced], ignore_index=True) if len(unpriced) else df
