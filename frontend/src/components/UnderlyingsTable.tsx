@@ -86,6 +86,9 @@ export function UnderlyingsTable(p: TableProps) {
   const nSel = p.selectable.filter((k) => p.selected.has(k)).length;
   useEffect(() => { if (all.current) all.current.indeterminate = nSel > 0 && nSel < p.selectable.length; }, [nSel, p.selectable.length]);
   const toggle = (key: string) => p.onExpand(p.expanded === key ? null : key);
+  // A parent is a quoted name (not coupled itself) other than this one, and a parent can't be coupled.
+  const parentsFor = (name: string) => p.names.some((n) => n.parent_name === name) ? []
+    : p.names.filter((n) => !n.parent_name && n.name !== name).map((n) => n.name);
 
   return (
     <div className="table-scroll">
@@ -124,6 +127,7 @@ export function UnderlyingsTable(p: TableProps) {
                 {open && (
                   <tr className="editor-row"><td colSpan={COLS}>
                     <NameEditor id={key} value={draftOf(row)} candidates={row.lookup!.candidates} groups={p.groups}
+                      parents={parentsFor(row.ric)}
                       check={p.checkView(row.ric, row.chain)} onCheck={() => p.onCheck(row.ric, row.chain)}
                       onChange={(d) => p.onPendingChange(row.ric, { ...d })}
                       actions={<button type="button" className="btn" disabled={st !== "ready"} onClick={() => p.onRegister(row)}>Register</button>} />
@@ -141,7 +145,7 @@ export function UnderlyingsTable(p: TableProps) {
               <Fragment key={key}>
                 <tr className={`${open ? "open" : ""} ${n.active ? "" : "inactive"}`}>
                   <td className="sel"><input type="checkbox" aria-label={`Select ${n.name}`} checked={p.selected.has(key)} onChange={() => p.onToggle(key)} /></td>
-                  <td className="name">{n.name}{n.display_name && <div className="muted job-sub dname" title={n.display_name}>{n.display_name}</div>}</td>
+                  <td className="name">{n.name}{n.parent_name && <span className="tag" title={`Surface modelled from ${n.parent_name}`}>coupled · {n.parent_name}</span>}{n.display_name && <div className="muted job-sub dname" title={n.display_name}>{n.display_name}</div>}</td>
                   <td><Toggle on={n.active} label={`${n.name} active`} onChange={(v) => p.onSaveName(n.name, { active: v })} /></td>
                   <td><JobOr job={snapJob} verb="snapping">{short(n.last_snapshot_ts) ?? <span className="muted">never</span>}</JobOr></td>
                   <td><TimesCell name={n.name} r={p.schedule.get(n.name)} d={p.drafts[n.name]} onChange={(d) => p.onDraft(n.name, d)} /></td>
@@ -150,8 +154,9 @@ export function UnderlyingsTable(p: TableProps) {
                   <td>{unfitted ? `${unfitted} of ${snaps.length}` : <span className="muted">—</span>}</td>
                   <td><div className="row-actions">
                     <button type="button" className="btn-secondary btn-xs" disabled={live(snapJob)} onClick={() => p.onSnapshot(n.name)}>Snap</button>
-                    <button type="button" className="btn-secondary btn-xs" disabled={live(fitJob) || !unfitted}
-                      title={unfitted ? "Fit every snapshot not fitted yet" : "Nothing unfitted; refit a snapshot from ▾"}
+                    <button type="button" className="btn-secondary btn-xs" disabled={live(fitJob) || (!unfitted && !n.parent_name)}
+                      title={n.parent_name ? `Model its surface from ${n.parent_name}'s latest fit`
+                        : unfitted ? "Fit every snapshot not fitted yet" : "Nothing unfitted; refit a snapshot from ▾"}
                       onClick={() => p.onFit(n.name)}>Fit</button>
                     <ExpandBtn open={open} label={n.name} onClick={() => toggle(key)} />
                     <IconBtn label={`Delete ${n.name}`} onClick={() => p.onDelete(n.name)} trash />
@@ -159,7 +164,7 @@ export function UnderlyingsTable(p: TableProps) {
                 </tr>
                 {open && (
                   <tr className="editor-row"><td colSpan={COLS}>
-                    <RegisteredEditor n={n} groups={p.groups} checkView={p.checkView} onCheck={p.onCheck}
+                    <RegisteredEditor n={n} groups={p.groups} parents={parentsFor(n.name)} checkView={p.checkView} onCheck={p.onCheck}
                       onSave={(patch) => p.onSaveName(n.name, patch)} />
                     {p.schedule.get(n.name) && p.drafts[n.name] && (
                       <ScheduleEditor r={p.schedule.get(n.name)!} d={p.drafts[n.name]} onChange={(d) => p.onDraft(n.name, d)} />
@@ -179,13 +184,13 @@ export function UnderlyingsTable(p: TableProps) {
   );
 }
 
-function RegisteredEditor({ n, groups, checkView, onCheck, onSave }: {
-  n: NameOut; groups: string[]; checkView: TableProps["checkView"]; onCheck: TableProps["onCheck"];
+function RegisteredEditor({ n, groups, parents, checkView, onCheck, onSave }: {
+  n: NameOut; groups: string[]; parents: string[]; checkView: TableProps["checkView"]; onCheck: TableProps["onCheck"];
   onSave: (patch: NamePatch) => Promise<void>;
 }) {
   const initial: NameDraft = {
     chain: n.chain_ric ?? "", display_name: n.display_name ?? "", group_name: n.group_name ?? "",
-    expiry_filter: n.expiry_filter, timezone: n.timezone ?? "",
+    expiry_filter: n.expiry_filter, timezone: n.timezone ?? "", parent_name: n.parent_name ?? "",
   };
   const [d, setD] = useState<NameDraft>(initial);
   const [saving, setSaving] = useState(false);
@@ -195,12 +200,12 @@ function RegisteredEditor({ n, groups, checkView, onCheck, onSave }: {
     try {
       await onSave({
         chain_ric: d.chain, display_name: d.display_name || null, group_name: d.group_name || null,
-        expiry_filter: d.expiry_filter, timezone: d.timezone || null,
+        expiry_filter: d.expiry_filter, timezone: d.timezone || null, parent_name: d.parent_name || null,
       });
     } catch { /* the page shows the error */ } finally { setSaving(false); }
   };
   return (
-    <NameEditor id={`n-${n.name_id}`} value={d} groups={groups} onChange={setD}
+    <NameEditor id={`n-${n.name_id}`} value={d} groups={groups} parents={parents} onChange={setD}
       check={checkView(n.name, d.chain)} onCheck={() => onCheck(n.name, d.chain)}
       actions={<button type="button" className="btn" onClick={save} disabled={saving || !dirty}>{saving ? "Saving…" : "Save details"}</button>} />
   );
@@ -234,6 +239,7 @@ function ScheduleEditor({ r, d, onChange }: { r: ScheduleRow; d: Draft; onChange
 
 const draftOf = (r: PendingName): NameDraft => ({
   chain: r.chain, display_name: r.display_name, group_name: r.group_name, expiry_filter: r.expiry_filter, timezone: r.timezone,
+  parent_name: r.parent_name,
 });
 
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {

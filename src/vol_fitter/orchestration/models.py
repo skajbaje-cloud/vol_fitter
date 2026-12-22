@@ -11,7 +11,7 @@ class ExpiryFitSummary:
     status: str
     params: tuple[float, ...]            # sigma_atm, skew, kappa_put, kappa_call
     n_quotes: int
-    pct_inside: float
+    pct_inside: float | None             # None: no quotes (a coupled name's modelled surface)
     n_outliers: int
     n_model_miss: int
     anchor_snapshot_ts: datetime | None  # previous fit used as warm start / anchor

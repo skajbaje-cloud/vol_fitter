@@ -2,7 +2,7 @@ export type XMode = "delta" | "z" | "strike" | "moneyness";
 /** How the lower Plots panel compares each series with the baseline. */
 export type Compare = "diff" | "ratio";
 export type SeriesType = "bidask" | "mid" | "fitted";
-export type Route = "plots" | "lab" | "coupling" | "gpiq" | "underlyings" | "logs";
+export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "underlyings" | "logs";
 
 export interface ReportOut { run: string; modified: string; size_kb: number }
 
@@ -26,6 +26,7 @@ export interface NameOut {
   group_name: string | null;
   expiry_filter: ExpiryFilter;
   timezone: string | null;
+  parent_name: string | null;     // coupled: surface modelled from this name's fit by its strategy script
   last_snapshot_ts: string | null;
 }
 
@@ -38,6 +39,7 @@ export interface NameIn {
   expiry_filter: ExpiryFilter;
   active: boolean;
   timezone: string | null;
+  parent_name?: string | null;
 }
 
 export type NamePatch = Partial<Omit<NameIn, "name">>;
@@ -306,4 +308,58 @@ export interface DynamicsRow {
 /** A saved row: the newest per group is its current mark. */
 export interface DynamicsMark extends DynamicsRow {
   created_ts: string;
+}
+
+/** A coupled name: its parent, its strategy script and the runs it has left in out/coupled/<name>/. */
+export interface CoupledName {
+  name: string;
+  parent_name: string;
+  script: string;
+  has_script: boolean;
+  runs: ReportOut[];
+}
+
+export interface StrategyScript {
+  name: string;
+  path: string;
+  exists: boolean;
+  source: string;                 // the file, or a template when there is none yet
+  editable: boolean;              // false when the console is reached through a tunnel
+}
+
+export type CoupledRunMode = "preview" | "latest";
+
+export interface StartCall { units: number; strike: number; strike_pct: number; expiry: string; value_pct: number }
+
+export interface CoupledExpiry {
+  expiry: string;
+  T: number;
+  w: number;
+  params: number[];               // the coupled name's smile, fitted to the simulated prices
+  parent_params: number[];
+  fit_rmse_pts: number;
+  forward: number;
+  forward_check: number;
+  points: SmileCurve;
+  curve: SmileCurve;
+  parent_curve: SmileCurve;
+  parent_model: SmileCurve | null;
+}
+
+export interface CoupledSurface {
+  name: string;
+  parent: string;
+  run: string;
+  snapshot_ts: string;
+  written: boolean;               // stored as the name's fit (false: a preview)
+  spot: number;
+  nav0: number;
+  price: number;
+  fee: number;
+  n_paths: number;
+  n_nodes: number;
+  assumptions: string[];
+  start: StartCall[];
+  log: Record<string, number | string | boolean | null>[];
+  expiries: CoupledExpiry[];
 }

@@ -39,6 +39,7 @@ class NameOut(BaseModel):
     group_name: str | None = None
     expiry_filter: ExpiryFilter = "all"
     timezone: str | None = None
+    parent_name: str | None = None    # coupled: surface modelled from this name's fit by strategies/<name>.py
     last_snapshot_ts: datetime | None = None
 
 
@@ -50,6 +51,7 @@ class NameIn(BaseModel):
     expiry_filter: ExpiryFilter = "all"
     active: bool = True
     timezone: TimeZone = None
+    parent_name: str | None = Field(default=None, pattern=RIC_PATTERN)
 
 
 class NamePatch(BaseModel):
@@ -59,6 +61,7 @@ class NamePatch(BaseModel):
     expiry_filter: ExpiryFilter | None = None
     active: bool | None = None
     timezone: TimeZone = None
+    parent_name: str | None = Field(default=None, pattern=RIC_PATTERN)   # null: not coupled
 
 
 class LookupRequest(BaseModel):

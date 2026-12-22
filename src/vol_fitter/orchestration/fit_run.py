@@ -140,7 +140,20 @@ def run_all(repo: VolFitterRepository, underlying: str, anchor: bool = True) -> 
 
 def run_fit_job(repo: VolFitterRepository, underlying: str, mode: str,
                 snapshot_ts: str | datetime | None = None, anchor: bool = True) -> list[FitRunResult]:
-    """Entry point for the web fit queue. mode: "latest" | "unfitted" | "all" | "snapshot" (needs snapshot_ts)."""
+    """Entry point for the web fit queue. mode: "latest" | "unfitted" | "all" | "snapshot" (needs snapshot_ts).
+
+    A coupled name (parent_name set) is modelled from its parent instead (orchestration.coupled_run), which also takes
+    mode "preview"."""
+    if mode not in ("latest", "unfitted", "all", "snapshot", "preview"):
+        raise ValueError(f"unknown fit mode '{mode}'")
+    if mode == "snapshot" and snapshot_ts is None:
+        raise ValueError("mode 'snapshot' needs a snapshot_ts")
+    rec = repo.get_name(underlying)
+    if rec is not None and rec.parent_name:
+        from vol_fitter.orchestration.coupled_run import run_coupled_job
+        return run_coupled_job(repo, underlying, mode, snapshot_ts)
+    if mode == "preview":
+        raise ValueError("mode 'preview' is for coupled names only")
     if mode == "unfitted":
         return run_unfitted(repo, underlying, anchor=anchor)
     if mode == "all":

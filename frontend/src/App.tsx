@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { api } from "./api";
 import { fmtTs } from "./lib/format";
 import { LabPage } from "./pages/LabPage";
+import { CoupledPage } from "./pages/CoupledPage";
 import { CouplingPage } from "./pages/CouplingPage";
 import { GpiqPage } from "./pages/GpiqPage";
 import { LogsPage } from "./pages/LogsPage";
@@ -17,6 +18,7 @@ const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "lab", label: "Lab", icon: icon("M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4") },
   { route: "coupling", label: "Coupling", icon: icon("M4 18c3-8 5-12 8-12s5 4 8 12M4 12h4M16 12h4") },
   { route: "gpiq", label: "GPIQ", icon: icon("M3 20h18M5 17l4-6 4 3 6-9M5 9h4") },
+  { route: "coupled", label: "Coupled", icon: icon("M8 4v6a4 4 0 0 0 8 0V4M12 14v6M8 20h8") },
   { route: "underlyings", label: "Underlyings", icon: icon("M3 5h18M3 12h18M3 19h18M8 5v14") },
   { route: "logs", label: "Logs", icon: icon("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") },
 ];
@@ -95,6 +97,7 @@ export function App() {
     underlyings: () => <UnderlyingsPage names={names!} onNamesChanged={refreshAfterRun} onOpenInPlots={openInPlots} />,
     coupling: () => <CouplingPage />,
     gpiq: () => <GpiqPage />,
+    coupled: () => <CoupledPage />,
     logs: () => <LogsPage />,
   };
 

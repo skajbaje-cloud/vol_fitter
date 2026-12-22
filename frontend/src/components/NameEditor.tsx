@@ -4,7 +4,10 @@ import { allZones, offsetLabel, tzAbbr } from "../lib/tz";
 import type { ChainCandidate, ExpiryFilter } from "../types";
 import { Seg } from "./Seg";
 
-export interface NameDraft { chain: string; display_name: string; group_name: string; expiry_filter: ExpiryFilter; timezone: string }
+export interface NameDraft {
+  chain: string; display_name: string; group_name: string; expiry_filter: ExpiryFilter; timezone: string;
+  parent_name: string;            // "" = not coupled
+}
 
 export interface CheckView { busy: boolean; text: string; warn?: boolean }
 
@@ -13,6 +16,7 @@ interface Props {
   value: NameDraft;
   candidates?: ChainCandidate[];
   groups: string[];
+  parents: string[];              // names it can be coupled to
   check: CheckView | null;
   onChange: (d: NameDraft) => void;
   onCheck: () => void;
@@ -25,7 +29,7 @@ const EXPIRY_OPTIONS = [
 ];
 
 /** Inline editor shown under a row: which chain, what to call it, which group, which expiries. */
-export function NameEditor({ id, value, candidates, groups, check, onChange, onCheck, actions }: Props) {
+export function NameEditor({ id, value, candidates, groups, parents, check, onChange, onCheck, actions }: Props) {
   const set = (patch: Partial<NameDraft>) => onChange({ ...value, ...patch });
   const listed = candidates?.some((c) => c.chain_ric === value.chain) ?? false;
   const chainOk = CHAIN_RE.test(value.chain);
@@ -72,6 +76,12 @@ export function NameEditor({ id, value, candidates, groups, check, onChange, onC
           <span className={zoneOk ? "muted" : "warn-text"}>{zoneHint}</span></label>
         <div className="field"><span className="field-label">Expiries</span>
           <Seg label="Expiries" value={value.expiry_filter} options={EXPIRY_OPTIONS} onChange={(v) => set({ expiry_filter: v })} /></div>
+        <label className="field"><span className="field-label">Coupled to</span>
+          <select value={value.parent_name} aria-label="Coupled to" onChange={(e) => set({ parent_name: e.target.value })}>
+            <option value="">Not coupled: fitted to its own quotes</option>
+            {[...new Set([...parents, ...(value.parent_name ? [value.parent_name] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <span className="muted">{value.parent_name ? `Fit models its surface from ${value.parent_name}'s latest fit (Coupled tab)` : "\u00a0"}</span></label>
         <div className="ne-actions">{actions}</div>
       </div>
     </div>

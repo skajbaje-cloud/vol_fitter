@@ -1,6 +1,6 @@
 import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
-  GpiqSurface, ReportOut, SmileOut, SplineExpiry,
+  GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -81,6 +81,13 @@ export const api = {
   couplingReportUrl: (run: string) => `api/reports/coupling/${enc(run)}`,
   gpiqRuns: () => request<ReportOut[]>("api/reports/gpiq"),
   gpiqSurface: (run: string) => request<GpiqSurface>(`api/reports/gpiq/${enc(run)}`),
+  coupledNames: () => request<CoupledName[]>("api/coupled"),
+  coupledScript: (name: string) => request<StrategyScript>(`api/coupled/${enc(name)}/script`),
+  saveCoupledScript: (name: string, source: string) => post<StrategyScript>(`api/coupled/${enc(name)}/script`, { source }, "PUT"),
+  /** preview: files only; latest: also stored as the name's fit (its surface everywhere else). */
+  runCoupled: (name: string, mode: CoupledRunMode) => post<JobOut>(`api/coupled/${enc(name)}/run`, { mode }),
+  coupledRuns: (name: string) => request<ReportOut[]>(`api/coupled/${enc(name)}/runs`),
+  coupledSurface: (name: string, run: string) => request<CoupledSurface>(`api/coupled/${enc(name)}/runs/${enc(run)}`),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
 };
