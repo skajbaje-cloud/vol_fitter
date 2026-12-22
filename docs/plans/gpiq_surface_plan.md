@@ -238,3 +238,13 @@ has a view switch (As fitted | Implied | Div repo). A coupled name on div_repo i
 its quotes and the coupled curve meet in Plots; the Coupled tab shows the model's forward against the div repo's.
 Snapshots now keep every quoted expiry's maturity row and quotes even where parity gives no forward (left NULL /
 unpriced), so a div repo forward can still price them. The Div repo tab enters the inputs and compares the forwards.
+
+**The coupling model on the marked inputs.** The parent's carry follows the forward its monthlies were fitted on: on
+div_repo, `Carry.from_div_repo` takes F and DF from its marked curve, repo and dividends on every calendar day (exact at
+ex-dates), and a holder of the index grows at `b = r + repo` (it doesn't lend the index), so the reinvested dividend
+yield is `Q(t) = ln S0 + b(t)t − ln F(t)`; on implied, the monthlies as before (holder earns r). A coupled name on
+div_repo pays its own marked dividends going ex after its snapshot: the engine adds their ex-dates to the grid and
+takes `D · NAV0 / price` index units per share off the holding there, the price being the name's spot at its snapshot
+(which also scales the surface). The name's own repo enters only its div repo forward, which the Coupled tab compares
+against the model's: the gap left is (parent repo − fee − the name's repo) in drift, plus the days between the two
+snapshots. `forward_check` is now against the model's own expected NAV (dividends paid, holder's growth, fee).

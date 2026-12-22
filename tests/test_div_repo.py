@@ -156,3 +156,17 @@ def test_coupled_run_on_div_repo_writes_only_smile_columns(repo, name):
     row = repo.fetch_maturity_params(rec.name_id, TS).iloc[0]
     assert (row["forward"], row["discount_factor"], row["sigma_atm"]) == (102.0, 0.97, 0.21)
     assert row["fit_method"] == "coupled" and row["forward_source"] == "div_repo" and row["T"] < 1.1
+
+
+def test_parent_carry_follows_the_forward_it_was_fitted_on():
+    from vol_fitter.etf.grid import MonthlyFit
+    from vol_fitter.etf.parent import ParentFit
+    from vol_fitter.orchestration.coupled_run import parent_carry
+    fits = [MonthlyFit(EXP, 1.0, 104.0, 0.96, (0.2, 0.0, 0.0, 0.0), 0.7)]
+    implied = parent_carry(ParentFit("P", TS, 100.0, None, fits))
+    assert implied.source == "implied" and implied.forward(EXP) == pytest.approx(104.0)
+    dr = _dr([Div(date(2027, 7, 5), 1.0)])
+    marked = parent_carry(ParentFit("P", TS, 100.0, None, fits, dr))
+    assert marked.source == "div_repo"
+    assert marked.forward(EXP) == pytest.approx(dr.forward(100.0, [EXP])[0], rel=1e-12)
+    assert marked.growth(EXP) == pytest.approx(np.exp(0.045), rel=1e-12)

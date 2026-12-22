@@ -379,6 +379,8 @@ export interface CoupledSurface {
   expiries: CoupledExpiry[];
   on_snapshot_ts?: string | null;     // a div repo run: stored at the name's own snapshot
   on_spot?: number | null;
+  parent_carry?: "implied" | "div_repo";   // the parent's carry: its implied forwards, or its marked div repo
+  payouts?: { date: string; cash: number; index_units: number }[];   // the fund's marked dividends paid
 }
 
 export type DivRepoKind = "discount" | "repo" | "divs";

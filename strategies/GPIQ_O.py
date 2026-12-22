@@ -1,7 +1,8 @@
 """GPIQ, Nasdaq-100 premium income: long the index, sells calls on x% of the holding every Friday, 4 weeks, ATM.
 
 Stand-in inputs, to be replaced by the fund's real holdings: QQQ is proxied by the parent (NDX, dividends
-reinvested), no distributions, European cash-settled calls, fee 0.29% a year.
+reinvested), European cash-settled calls, fee 0.29% a year. Distributions: the fund's marked dividends, paid by the
+engine when GPIQ.O is on its div repo forward (none on the implied forward).
 """
 from datetime import date
 

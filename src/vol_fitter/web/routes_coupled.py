@@ -89,6 +89,12 @@ class StartCall(BaseModel):
     value_pct: float                 # per share, % of the parent's spot (negative for a short)
 
 
+class Payout(BaseModel):
+    date: str
+    cash: float                      # per share, in the fund's price
+    index_units: float
+
+
 class CoupledExpiry(BaseModel):
     expiry: str
     T: float
@@ -124,6 +130,8 @@ class CoupledSurface(BaseModel):
     expiries: list[CoupledExpiry]
     on_snapshot_ts: datetime | None = None   # a div repo run: stored at the name's own snapshot, not the parent's
     on_spot: float | None = None
+    parent_carry: str = "implied"    # the parent's carry: its implied forwards, or its marked div repo
+    payouts: list[Payout] = []       # the fund's marked dividends the model paid
 
 
 def _coupled(repo: VolFitterRepository, name: str):
@@ -220,4 +228,5 @@ def surface(name: str, run: str, repo: VolFitterRepository = Depends(get_repo)) 
     keys = ("name", "parent", "snapshot_ts", "written", "spot", "nav0", "price", "fee", "n_paths", "n_nodes",
             "assumptions", "start", "log")
     return CoupledSurface(run=run, expiries=expiries, on_snapshot_ts=d.get("on_snapshot_ts"), on_spot=d.get("on_spot"),
+                          parent_carry=d.get("parent_carry", "implied"), payouts=d.get("payouts", []),
                           **{k: d[k] for k in keys})

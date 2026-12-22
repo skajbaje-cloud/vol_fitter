@@ -1,6 +1,7 @@
 """Fit a coupled name: its surface modelled from its parent's latest fit by its strategy script.
 
-1. The parent's newest snapshot with ok fits (or the one asked for): its fitted monthlies, carry from them.
+1. The parent's newest snapshot with ok fits (or the one asked for): its fitted monthlies, and its carry -- from its
+   marked discount curve, repo and dividends if it was fitted on its div repo forward, else from the monthlies.
 2. A dry run of the strategy gives its dates -> the grid; the monthlies up to the first one at or past its end.
 3. Coupling run A on those monthlies (cached per snapshot), NIG sub-stepped grid paths, conditional call tables.
 4. The strategy on every path -> NAV at the surface dates (the parent's first N monthlies) -> implied vols ->
@@ -11,10 +12,12 @@
    - implied: at the parent's snapshot_ts, with a snapshots row of its own (spot = NAV0, status "coupled").
    - div_repo: at the coupled name's own snapshot (its latest, or the one asked for), from the parent's newest fit
      taken at or before it. Only the smile columns are written there; the snapshot's spot, quotes and implied forwards
-     stay as snapped, and views and fits build its forward from the div repo.
+     stay as snapped, and views and fits build its forward from the div repo. The fund pays its own marked dividends
+     (ex after that snapshot), in its price there.
 """
 from __future__ import annotations
 
+import hashlib
 import pickle
 import shutil
 import time
@@ -54,9 +57,12 @@ def run_dir(name: str, snapshot_ts: datetime, preview: bool):
     return out_root() / safe_name(name) / f"{snapshot_ts:%Y%m%d_%H%M%S}{'_preview' if preview else ''}"
 
 
-def _chain(parent: ParentFit, monthly, cfg: CouplingConfig):
+def _chain(parent: ParentFit, fits, monthly, cfg: CouplingConfig):
+    """Calibrated once per set of monthlies: the key hashes what goes in, so a refit of the same snapshot (another
+    forward, new params) calibrates afresh."""
+    key = hashlib.sha1(repr([(f.expiry, f.T, f.forward, f.params, f.w) for f in fits]).encode()).hexdigest()[:10]
     cache = (out_root() / "_chains" /
-             f"{safe_name(parent.name)}_{parent.snapshot_ts:%Y%m%d_%H%M%S}_{len(monthly)}m_{cfg.n_paths}.pkl")
+             f"{safe_name(parent.name)}_{parent.snapshot_ts:%Y%m%d_%H%M%S}_{len(monthly)}m_{cfg.n_paths}_{key}.pkl")
     if cache.is_file():
         return pickle.loads(cache.read_bytes())
     t0 = time.time()
@@ -67,16 +73,22 @@ def _chain(parent: ParentFit, monthly, cfg: CouplingConfig):
     return res
 
 
-def model_surface(strategy: Strategy, parent: ParentFit):
+def parent_carry(parent: ParentFit) -> Carry:
+    if parent.div_repo is not None:
+        return Carry.from_div_repo(parent.div_repo, parent.spot, parent.fits[-1].expiry)
+    return Carry.of(parent.asof, parent.spot, parent.fits)
+
+
+def model_surface(strategy: Strategy, parent: ParentFit, distributions=(), price: float | None = None):
     """Everything but the writing: (strategy run, grid dates, their business T, parent paths, carry, the monthlies'
-    marginals, coupling config)."""
+    marginals, coupling config). distributions: (ex-date, cash per share) the fund pays, in its price `price`."""
     if len(parent.fits) < strategy.surface_expiries:
         raise CouplingError(f"{parent.name} has {len(parent.fits)} fitted monthlies, the strategy reads "
                             f"{strategy.surface_expiries}")
     session = preceding_session(parent.timezone)
     surface = [f.expiry for f in parent.fits[:strategy.surface_expiries]]
-    carry = Carry.of(parent.asof, parent.spot, parent.fits)
-    trades, nodes = dates_needed(strategy, carry, surface, session)
+    carry = parent_carry(parent)
+    trades, nodes = dates_needed(strategy, carry, surface, session, distributions)
     past = [i for i, f in enumerate(parent.fits) if f.expiry >= nodes[-1]]
     if not past:
         raise CouplingError(f"the strategy needs dates to {nodes[-1]}, past {parent.name}'s last fitted monthly")
@@ -88,11 +100,12 @@ def model_surface(strategy: Strategy, parent: ParentFit):
     T = np.array(node_s) / sessions_per_year(code)
     pieces = schedule(month_s, node_s)
     monthly = [marginal_from_smile(f.params, f.T, f.forward, f.w, f.expiry, cfg) for f in fits]
-    chain = _chain(parent, monthly, cfg)
+    chain = _chain(parent, fits, monthly, cfg)
     laws = MonthLaws(chain.steps, chain.shape, chain.shape_loc[1], chain.lam)
     paths = simulate(pieces, laws, len(nodes), cfg.n_paths, seed=cfg.seed + 1)
     t0 = time.time()
-    run = run_strategy(strategy, Fund(nodes, paths, carry, ForwardSim(pieces, laws)), carry, trades, surface, session)
+    run = run_strategy(strategy, Fund(nodes, paths, carry, ForwardSim(pieces, laws)), carry, trades, surface, session,
+                       distributions, price)
     logger.info("strategy on %d paths, %d nodes: %.0fs", cfg.n_paths, len(nodes), time.time() - t0)
     return run, nodes, T, paths, carry, monthly, cfg
 
@@ -114,7 +127,8 @@ def run_coupled(repo: VolFitterRepository, name: str, snapshot_ts: datetime | No
         parent_rec = repo.get_name(rec.parent_name)
         parent = load_parent(repo, rec.parent_name, latest_fitted_ts(repo, parent_rec.name_id, at_or_before=target))
     on = None if target is None else _on(repo, rec, target)
-    run, nodes, T, paths, carry, monthly, cfg = model_surface(strategy, parent)
+    divs = [] if on is None else [(d.ex_date, d.amount) for d in on["dr"].divs if d.ex_date > target.date()]
+    run, nodes, T, paths, carry, monthly, cfg = model_surface(strategy, parent, divs, None if on is None else on["spot"])
     ts = target or parent.snapshot_ts
     out = run_dir(name, ts, preview=not write)
     out.mkdir(parents=True, exist_ok=True)
@@ -123,7 +137,7 @@ def run_coupled(repo: VolFitterRepository, name: str, snapshot_ts: datetime | No
     (out / "surface.json").write_text(doc, encoding="utf-8")
     pd.DataFrame(run.log).to_csv(out / "trade_log.csv", index=False)
     if write and target is None:
-        _store(repo, rec.name_id, parent.snapshot_ts, rows, run.nav0 * _scale(strategy, run.nav0))
+        _store(repo, rec.name_id, parent.snapshot_ts, rows, run.nav0 * run.scale)
     elif write:
         _store_on_own(repo, rec, target, rows)
     summaries = [ExpiryFitSummary(expiry_date=r["expiry_date"], status="ok",
@@ -157,7 +171,7 @@ def _on(repo: VolFitterRepository, rec, target: datetime) -> dict:
     if spot is None:
         raise CouplingError(f"{rec.name} @ {target} has no spot")
     dr = load_div_repo(repo, rec, target.date())
-    return {"snapshot_ts": target, "spot": float(spot),
+    return {"snapshot_ts": target, "spot": float(spot), "dr": dr,
             "div_repo_forward": lambda d: float(dr.forward(float(spot), [d])[0])}
 
 
@@ -170,10 +184,6 @@ def _store_on_own(repo: VolFitterRepository, rec, ts: datetime, rows: list[dict]
                                                "snapshot_ts": ts, "fit_ts": fit_ts, "fit_status": "ok",
                                                "smile_quality_flag": "ok", "fit_method": "coupled",
                                                "forward_source": "div_repo"} for r, t in zip(rows, T)]))
-
-
-def _scale(strategy: Strategy, nav0: float) -> float:
-    return 1.0 if strategy.price is None else strategy.price / nav0
 
 
 def _store(repo: VolFitterRepository, name_id: int, ts: datetime, rows: list[dict], spot: float) -> None:

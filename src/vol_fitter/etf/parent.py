@@ -1,4 +1,7 @@
-"""The parent's side of a coupled fit: its fitted monthlies, carry and session calendar at one snapshot."""
+"""The parent's side of a coupled fit: its fitted monthlies, carry and session calendar at one snapshot.
+
+Its carry follows the forward its monthlies were fitted on: a div repo fit brings its marked discount curve, repo and
+dividends along (vol_fitter.etf.grid.Carry.from_div_repo); an implied fit, the monthlies' forwards."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,6 +26,7 @@ class ParentFit:
     spot: float
     timezone: str | None
     fits: list[MonthlyFit]           # its monthlies in order, as far as each is fitted ok with no month missing
+    div_repo: object | None = None   # the DivRepo its monthlies were fitted on; None: fitted on the implied forward
 
     @property
     def asof(self) -> date:
@@ -61,13 +65,14 @@ def load_parent(repo: VolFitterRepository, name: str, snapshot_ts: datetime | No
     snap = repo.fetch_snapshot(rec.name_id, ts)
     if df.empty or not snap or snap.get("spot") is None:
         raise CouplingError(f"no fitted snapshot of {name} at {ts}")
+    dr = None
     if "forward_source" in df and (df["forward_source"] == "div_repo").any():   # fitted on its div repo forward
         from vol_fitter.div_repo.source import on_forward
-        _, df, _ = on_forward(repo, rec, pd.Timestamp(ts).to_pydatetime(), pd.DataFrame(), df, "div_repo")
+        _, df, dr = on_forward(repo, rec, pd.Timestamp(ts).to_pydatetime(), pd.DataFrame(), df, "div_repo")
     fits = monthly_fits(df, rec.timezone)
     if not fits:
         raise CouplingError(f"{name} @ {ts}: its first monthly isn't fitted ok")
-    return ParentFit(name, pd.Timestamp(ts).to_pydatetime(), float(snap["spot"]), rec.timezone, fits)
+    return ParentFit(name, pd.Timestamp(ts).to_pydatetime(), float(snap["spot"]), rec.timezone, fits, dr)
 
 
 def preceding_session(timezone: str | None):
