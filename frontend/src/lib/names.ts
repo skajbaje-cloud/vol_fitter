@@ -1,6 +1,6 @@
 // Client-side state for the Underlyings table: names typed in but not yet registered,
 // and the keys used to tick rows (pending and registered rows share one selection).
-import type { ChainCheck, ExpiryFilter, NameLookup } from "../types";
+import type { ChainCheck, ExpiryFilter, ForwardSource, NameLookup } from "../types";
 
 export const RIC_RE = /^[A-Za-z0-9.^=_\-]{1,32}$/;      // mirrors web/schemas_names.py
 export const CHAIN_RE = /^[A-Za-z0-9.^=_\-#*+:]{1,64}$/;
@@ -17,6 +17,8 @@ export interface PendingName {
   active: boolean;
   timezone: string;               // IANA zone; pre-filled from the look-up's guess
   parent_name: string;            // "" = not coupled
+  currency: string;               // pre-filled from the look-up
+  forward_source: ForwardSource;
 }
 
 export type PendingState = "looking" | "notfound" | "choose" | "ready";
@@ -33,7 +35,7 @@ export function parseRics(text: string): { rics: string[]; bad: string[] } {
 export function newPending(ric: string, lookupJob: number | null): PendingName {
   return {
     ric, lookupJob, lookup: null, lookupError: "", chain: "", display_name: "", group_name: "",
-    expiry_filter: "all", active: true, timezone: "", parent_name: "",
+    expiry_filter: "all", active: true, timezone: "", parent_name: "", currency: "", forward_source: "implied",
   };
 }
 
@@ -42,6 +44,7 @@ export function applyLookup(p: PendingName, l: NameLookup): PendingName {
   return {
     ...p, lookup: l, chain: p.chain || best?.chain_ric || "", display_name: p.display_name || l.display_name || "",
     timezone: p.timezone || l.timezone_guess || "",
+    currency: p.currency || l.currency || "",
   };
 }
 

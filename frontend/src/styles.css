@@ -373,3 +373,7 @@ input::placeholder { color: var(--text-muted); }
 .coupled-log { max-height: 360px; overflow-y: auto; }
 .coupled-nav { padding: 8px 2px 0; }
 .names-table td.name .tag { margin-left: 6px; }
+
+/* Div repo tab */
+.div-repo-editor { display: grid; grid-template-columns: minmax(260px, 420px) 1fr; gap: 14px; padding: 12px; align-items: start; }
+.div-repo-side { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }

@@ -13,7 +13,8 @@ from vol_fitter.logging_setup import get_logger
 logger = get_logger(__name__)
 
 # Columns a caller may change on an existing name (name and name_id are identity).
-EDITABLE_NAME_FIELDS = ("chain_ric", "display_name", "active", "group_name", "expiry_filter", "timezone", "parent_name")
+EDITABLE_NAME_FIELDS = ("chain_ric", "display_name", "active", "group_name", "expiry_filter", "timezone", "parent_name",
+                       "currency", "forward_source")
 
 
 def _utcnow() -> datetime:
@@ -24,7 +25,8 @@ def _to_record(row) -> NameRecord:
     return NameRecord(
         name=row.name, chain_ric=row.chain_ric, display_name=row.display_name, active=bool(row.active),
         group_name=row.group_name, expiry_filter=row.expiry_filter or "all", timezone=row.timezone,
-        parent_name=row.parent_name, name_id=row.name_id,
+        parent_name=row.parent_name, currency=row.currency, forward_source=row.forward_source,
+        name_id=row.name_id,
     )
 
 

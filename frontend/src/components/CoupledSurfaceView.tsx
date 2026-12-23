@@ -33,6 +33,7 @@ const LOG_COLS: { key: string; label: string; title: string }[] = [
   { key: "settled_pct", label: "settled", title: "Calls settled that day, % of the holding (negative: paid out)" },
   { key: "traded_pct", label: "traded", title: "Notional bought (+) or sold (−), % of the holding" },
   { key: "premium_pct", label: "premium", title: "Premium received, % of the holding" },
+  { key: "distributed_pct", label: "paid out", title: "Dividends paid that day, % of the holding" },
   { key: "units_mean", label: "units", title: "Index units per share, path mean" },
   { key: "live", label: "live", title: "Calls open after the day" },
 ];
@@ -40,6 +41,7 @@ const LOG_COLS: { key: string; label: string; title: string }[] = [
 /** One coupled run: the name's smiles against its parent's, the ATM term structure, the parameters, the book and
  *  the trade log, as the GPIQ tab shows its test run. */
 export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
+  const onOwn = !!s.on_snapshot_ts;
   const [expiry, setExpiry] = useState(s.expiries[0]?.expiry ?? "");
   const [xMode, setXMode] = useState<CX>("delta");
   const ex = s.expiries.find((e) => e.expiry === expiry) ?? s.expiries[0];
@@ -118,7 +120,10 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
                 {PARAMS.map((p) => <th key={p.label}>{p.label} {s.parent}</th>)}
                 <th title="RMS of vol_fitter's smile against the simulated vols, |z| ≤ 2.5">fit RMS</th>
                 <th>forward</th>
-                <th title="Mean simulated NAV against today's NAV grown at the discount rate less the fee (0 with no distributions)">fwd check</th>
+                <th title="Mean simulated NAV against the model's expected NAV: today's NAV grown as a holder of the index grows, less the fee and the dividends paid (0 up to simulation noise)">fwd check</th>
+                {onOwn && <th title="The model's forward at the name's own spot (its forward ratio times that spot)">model F</th>}
+                {onOwn && <th title="The div repo forward at the name's own spot, what its quotes and this surface are shown on">div repo F</th>}
+                {onOwn && <th title="Model forward against the div repo's. Both pay the marked dividends; what's left is the parent's repo less the fee less the name's own repo, and the days between the two snapshots">model − div repo</th>}
               </tr>
             </thead>
             <tbody>
@@ -134,6 +139,10 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
                   <td className="mono">{e.fit_rmse_pts.toFixed(2)} pts</td>
                   <td className="mono">{e.forward.toFixed(2)}</td>
                   <td className="mono">{pct(e.forward_check, 2)}%</td>
+                  {onOwn && <td className="mono">{e.model_forward?.toFixed(2) ?? "—"}</td>}
+                  {onOwn && <td className="mono">{e.div_repo_forward?.toFixed(2) ?? "—"}</td>}
+                  {onOwn && <td className="mono">{e.model_forward && e.div_repo_forward
+                    ? `${(1e4 * (e.model_forward / e.div_repo_forward - 1)).toFixed(1)} bp` : "—"}</td>}
                 </tr>
               ))}
             </tbody>
@@ -179,6 +188,12 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
             </tbody>
           </table>
           <div className="muted mono coupled-nav">NAV₀ {s.nav0.toFixed(2)} ({pct(s.nav0 / s.spot, 2)}% of {s.parent} {s.spot.toFixed(2)}){s.price !== s.nav0 ? ` · price ${s.price.toFixed(2)}` : ""}</div>
+          <div className="muted mono coupled-nav">
+            {s.parent} carry: {s.parent_carry === "div_repo" ? "its marked rates, repo and dividends" : "its implied forwards"}
+            {" · "}{s.payouts?.length
+              ? `dividends paid: ${s.payouts.map((p) => `${p.date.slice(5)} ${p.cash.toFixed(3)}`).join(", ")}`
+              : "no dividends paid"}
+          </div>
         </div>
       </div>
     </>

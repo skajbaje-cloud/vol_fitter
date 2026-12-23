@@ -95,3 +95,37 @@ def test_load_strategy(tmp_path):
         load_strategy(tmp_path / "missing.py")
     gpiq = load_strategy(REPO / "strategies" / "GPIQ_O.py")
     assert gpiq.fee == 0.0029 and len(gpiq.portfolio()) == 4 and gpiq.script_doc.startswith("GPIQ")
+
+
+class Hold(Strategy):
+    """Holds the index, no options."""
+
+
+def test_engine_pays_marked_dividends():
+    carry, session = _carry(), preceding_session(None)
+    _, nodes = dates_needed(Hold(), carry, [E2], session, [(E1, 2.0), (date(2027, 2, 1), 9.0)])
+    assert nodes == [E1, E2]                     # the ex-date is a node; one past the last surface date isn't
+    run = run_strategy(Hold(), FakeFund(), carry, [], [E2], session, [(E1, 2.0)], price=50.0)
+    assert run.nav0 == 100.0 and run.scale == 0.5
+    assert run.payouts == [(E1, 4.0)]            # 2 a share at a price of 50 = 4 index units at NAV 100
+    np.testing.assert_allclose(run.nav[:, 0], [120 - 4, 80 - 4])
+    with pytest.raises(StrategyError, match="price"):
+        run_strategy(Hold(), FakeFund(), carry, [], [E2], session, [(E1, 2.0)])
+
+
+def test_carry_from_div_repo():
+    from vol_fitter.div_repo import Curve, Div, DivRepo
+    from vol_fitter.etf.coupled_report import expected_nav
+    ex = date(2027, 2, 1)
+    dr = DivRepo(ASOF, "USD", Curve((1.0,), (0.04,)), Curve((1.0,), (-0.01,)), (Div(ex, 1.5),))
+    c = Carry.from_div_repo(dr, 100.0, date(2027, 6, 1))
+    d = date(2027, 3, 15)
+    t = (d - ASOF).days / 365
+    assert c.source == "div_repo"
+    assert c.forward(d) == pytest.approx(dr.forward(100.0, [d])[0], rel=1e-12)
+    assert c.discount(d) == pytest.approx(np.exp(-0.04 * t), rel=1e-12)
+    assert c.growth(d) == pytest.approx(np.exp(0.03 * t), rel=1e-12)          # a holder earns r + repo
+    jump = c.div_index(ex) - c.div_index(date(2027, 1, 31))
+    assert jump == pytest.approx(np.log(1 + 1.5 / c.forward(ex)), rel=1e-3)   # the dividend, reinvested
+    run = run_strategy(Hold(), FakeFund(), _carry(), [], [E2], preceding_session(None), [(E1, 2.0)], price=50.0)
+    assert expected_nav(run, _carry(), 0.0, E2) == pytest.approx(100 - 4)

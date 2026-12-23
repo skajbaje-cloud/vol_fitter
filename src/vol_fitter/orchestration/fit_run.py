@@ -7,6 +7,9 @@ pull between adjacent expiries, and a band around yesterday's group median (vol_
 method="independent": each expiry fitted on its own with bidask_fit. The latest earlier
 successful fit of the same expiry (within ANCHOR_MAX_AGE_DAYS) is the warm start, and --
 when config.ANCHOR_LAMBDA > 0 -- also the parameter-space anchor.
+
+The forward is the name's forward_source: implied (stored with the snapshot) or div_repo (built from the snapshot's
+spot and the div repo in force that day, quotes repriced on it). The fit rows record which.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import pandas as pd
 from vol_fitter import config
 from vol_fitter.bidask_fit import BidAskFitter, FitConfig, FitResult, QuoteClass
 from vol_fitter.db.repository import VolFitterRepository
+from vol_fitter.div_repo.source import check_source, on_forward
 from vol_fitter.joint_fit import GroupReference, JointFitter, expiries_by_T, start_params
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.orchestration.models import ExpiryFitSummary, FitRunResult
@@ -42,8 +46,9 @@ def run_fit(
     cfg: FitConfig | None = None,
     model: DeltaSmileModel | None = None,
     method: str = config.FIT_METHOD,
+    forward_source: str | None = None,
 ) -> FitRunResult:
-    """anchor only applies to method="independent"."""
+    """anchor only applies to method="independent". forward_source None = the name's own setting."""
     if method not in METHODS:
         raise ValueError(f"unknown fit method '{method}'")
     t0 = time.time()
@@ -59,8 +64,10 @@ def run_fit(
     model = model or DeltaSmileModel()
     fitter = BidAskFitter(cfg)
 
-    frame = FitFrameBuilder().build(repo.fetch_quotes(rec.name_id, snapshot_ts),
-                                    repo.fetch_maturity_params(rec.name_id, snapshot_ts))
+    source = check_source(forward_source or rec.forward_source)
+    quotes, mats, _ = on_forward(repo, rec, snapshot_ts, repo.fetch_quotes(rec.name_id, snapshot_ts),
+                                 repo.fetch_maturity_params(rec.name_id, snapshot_ts), source)
+    frame = FitFrameBuilder().build(quotes, mats)
     if frame.empty:
         fits = []
     elif method == "joint":
@@ -73,7 +80,8 @@ def run_fit(
     for expiry, grp, res, anchor_ts in fits:
         summary = _summary(expiry, res, anchor_ts)
         summaries.append(summary)
-        mat_rows.append(_maturity_row(rec.name_id, snapshot_ts, expiry, grp, res, summary, model, fit_ts, method))
+        mat_rows.append(_maturity_row(rec.name_id, snapshot_ts, expiry, grp, res, summary, model, fit_ts, method,
+                                      source))
         quote_frames.append(_quote_rows(rec.name_id, snapshot_ts, grp, res))
         logger.info("%s %s: %s, %.0f%% inside of %d, p=%s%s", underlying, expiry, res.status.value,
                     100 * res.pct_inside, res.n_quotes, np.round(res.p, 4),
@@ -180,7 +188,7 @@ def _summary(expiry, res: FitResult, anchor_ts) -> ExpiryFitSummary:
 
 
 def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFitSummary, model, fit_ts,
-                  method: str) -> dict:
+                  method: str, source: str = "implied") -> dict:
     two = grp["bid_iv"].notna() & grp["ask_iv"].notna() & ~res.quotes["excluded"]
     mid = 0.5 * (grp["bid_iv"] + grp["ask_iv"])
     rmse = float(np.sqrt(np.mean((res.quotes.loc[two, "model_iv"] - mid[two]) ** 2))) if two.any() else None
@@ -194,6 +202,7 @@ def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFi
         "n_outliers": s.n_outliers, "refit": res.p_first is not None,
         "anchor_snapshot_ts": s.anchor_snapshot_ts, "anchor_lambda": res.anchor_lambda,
         "smile_w": model.cfg.sigmoid_w, "fit_method": method, "fit_ts": fit_ts,
+        "forward_source": None if source == "implied" else source,
     }
 
 

@@ -7,8 +7,8 @@ holds numpy arrays over paths (spot, units, equity, nav) and any notional or str
 
 Units: the fund holds `units` of the parent index per share (1 today); options are sized in index units per share
 (+ long, - short), strikes are index levels. Premiums are reinvested in the index, and expiring calls are settled in
-cash by selling it (European). The fee comes out of the holding daily. Nothing is distributed unless trade() calls
-book.distribute().
+cash by selling it (European). The fee comes out of the holding daily. A name on its div repo forward pays its marked
+dividends (the engine does it); otherwise nothing is distributed unless trade() calls book.distribute().
 """
 from __future__ import annotations
 

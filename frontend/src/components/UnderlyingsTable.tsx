@@ -145,7 +145,7 @@ export function UnderlyingsTable(p: TableProps) {
               <Fragment key={key}>
                 <tr className={`${open ? "open" : ""} ${n.active ? "" : "inactive"}`}>
                   <td className="sel"><input type="checkbox" aria-label={`Select ${n.name}`} checked={p.selected.has(key)} onChange={() => p.onToggle(key)} /></td>
-                  <td className="name">{n.name}{n.parent_name && <span className="tag" title={`Surface modelled from ${n.parent_name}`}>coupled · {n.parent_name}</span>}{n.display_name && <div className="muted job-sub dname" title={n.display_name}>{n.display_name}</div>}</td>
+                  <td className="name">{n.name}{n.parent_name && <span className="tag" title={`Surface modelled from ${n.parent_name}`}>coupled · {n.parent_name}</span>}{n.forward_source === "div_repo" && <span className="tag" title="Fits use the div repo forward (Div repo tab)">div repo fwd</span>}{n.display_name && <div className="muted job-sub dname" title={n.display_name}>{n.display_name}</div>}</td>
                   <td><Toggle on={n.active} label={`${n.name} active`} onChange={(v) => p.onSaveName(n.name, { active: v })} /></td>
                   <td><JobOr job={snapJob} verb="snapping">{short(n.last_snapshot_ts) ?? <span className="muted">never</span>}</JobOr></td>
                   <td><TimesCell name={n.name} r={p.schedule.get(n.name)} d={p.drafts[n.name]} onChange={(d) => p.onDraft(n.name, d)} /></td>
@@ -191,6 +191,7 @@ function RegisteredEditor({ n, groups, parents, checkView, onCheck, onSave }: {
   const initial: NameDraft = {
     chain: n.chain_ric ?? "", display_name: n.display_name ?? "", group_name: n.group_name ?? "",
     expiry_filter: n.expiry_filter, timezone: n.timezone ?? "", parent_name: n.parent_name ?? "",
+    currency: n.currency ?? "", forward_source: n.forward_source ?? "implied",
   };
   const [d, setD] = useState<NameDraft>(initial);
   const [saving, setSaving] = useState(false);
@@ -201,6 +202,7 @@ function RegisteredEditor({ n, groups, parents, checkView, onCheck, onSave }: {
       await onSave({
         chain_ric: d.chain, display_name: d.display_name || null, group_name: d.group_name || null,
         expiry_filter: d.expiry_filter, timezone: d.timezone || null, parent_name: d.parent_name || null,
+        currency: d.currency || null, forward_source: d.forward_source,
       });
     } catch { /* the page shows the error */ } finally { setSaving(false); }
   };
@@ -239,7 +241,7 @@ function ScheduleEditor({ r, d, onChange }: { r: ScheduleRow; d: Draft; onChange
 
 const draftOf = (r: PendingName): NameDraft => ({
   chain: r.chain, display_name: r.display_name, group_name: r.group_name, expiry_filter: r.expiry_filter, timezone: r.timezone,
-  parent_name: r.parent_name,
+  parent_name: r.parent_name, currency: r.currency, forward_source: r.forward_source,
 });
 
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {

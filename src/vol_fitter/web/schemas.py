@@ -40,6 +40,8 @@ class MaturityParamsOut(BaseModel):
     pct_inside: float | None = None
     n_fit_quotes: int | None = None
     n_outliers: int | None = None
+    fit_method: str | None = None
+    forward_source: str | None = None    # the forward the fit was made on (None = implied)
 
 
 class SmileOut(BaseModel):
@@ -50,8 +52,11 @@ class SmileOut(BaseModel):
     spot: float | None
     h_min: float                     # bid-ask fitter's half-spread floor, for "inside" checks client-side
     model_w: float                   # today's global sigmoid width (a stored fit carries its own params.smile_w)
-    params: MaturityParamsOut
+    params: MaturityParamsOut          # forward / discount_factor: the ones the quotes are shown on
     quotes: SmileQuotes
+    forward_source: str = "implied"    # implied | div_repo: what params.forward and the quote IVs are on
+    implied_forward: float | None = None           # the snapshot's put-call parity fit, whichever is shown
+    implied_discount_factor: float | None = None
 
 
 class SnapshotRunRequest(BaseModel):

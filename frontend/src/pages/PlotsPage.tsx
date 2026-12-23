@@ -6,7 +6,7 @@ import { SeriesPanel } from "../components/SeriesPanel";
 import { type BaseMode, SmileChart, predictable } from "../components/SmileChart";
 import { SmileGrid } from "../components/SmileGrid";
 import { seriesLabel } from "../lib/format";
-import type { Compare, DynamicsMark, NameOut, SeriesSpec, SmileOut, XMode } from "../types";
+import type { Compare, DynamicsMark, ForwardSource, NameOut, SeriesSpec, SmileOut, XMode } from "../types";
 
 interface Props {
   names: NameOut[];
@@ -18,12 +18,18 @@ interface Props {
 }
 
 type View = "single" | "grid";
+type ForwardView = "fit" | ForwardSource;
+const FORWARD_VIEWS = [
+  { value: "fit" as const, label: "As fitted" }, { value: "implied" as const, label: "Implied" },
+  { value: "div_repo" as const, label: "Div repo" },
+];
 
 export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }: Props) {
   const [view, setView] = useState<View>("single");
   const [xMode, setXMode] = useState<XMode>("delta");
   const [compare, setCompare] = useState<Compare>("diff");
   const [baseMode, setBaseMode] = useState<BaseMode>("quoted");
+  const [fwd, setFwd] = useState<ForwardView>("fit");
   const [marks, setMarks] = useState<DynamicsMark[]>([]);
   useEffect(() => { api.dynamics().then(setMarks, () => setMarks([])); }, []);
   useEffect(() => setView("single"), [resetKey]);
@@ -34,7 +40,7 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
   useEffect(() => {
     let live = true;
     series.forEach((s) => {
-      api.smile(s.name, s.snapshot, s.expiry).then(
+      api.smile(s.name, s.snapshot, s.expiry, fwd === "fit" ? undefined : fwd).then(
         (smile) => {
           if (!live) return;
           setSmiles((m) => ({ ...m, [s.id]: smile }));
@@ -46,7 +52,7 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
       );
     });
     return () => { live = false; };
-  }, [series]);
+  }, [series, fwd]);
 
   async function addSeries() {
     // New series defaults to the same smile one snapshot earlier -- the most common comparison.
@@ -74,6 +80,10 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
           {viewSwitch}
           <div className="field"><span className="field-label">X axis</span>
             <Seg label="X axis" value={xMode} options={X_OPTIONS} onChange={setXMode} />
+          </div>
+          <div className="field" title="The forward the quotes and the curve's strikes are put on. As fitted: the one each expiry was fitted on (the name's own setting if not fitted). Div repo: built from the snapshot's spot and the name's div repo (Div repo tab), quote IVs recomputed.">
+            <span className="field-label">Forward</span>
+            <Seg label="Forward" value={fwd} options={FORWARD_VIEWS} onChange={setFwd} />
           </div>
           {series.length > 1 && (
             <div className="field" title="Lower panel: each series' mid (or fitted curve, for a fitted series) against the baseline's. Pick the baseline in the series list.">

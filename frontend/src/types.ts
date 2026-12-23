@@ -2,7 +2,9 @@ export type XMode = "delta" | "z" | "strike" | "moneyness";
 /** How the lower Plots panel compares each series with the baseline. */
 export type Compare = "diff" | "ratio";
 export type SeriesType = "bidask" | "mid" | "fitted";
-export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "underlyings" | "logs";
+export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo" | "underlyings" | "logs";
+/** The forward quotes are put on: implied (put-call parity, as snapped) or built from the name's div repo. */
+export type ForwardSource = "implied" | "div_repo";
 
 export interface ReportOut { run: string; modified: string; size_kb: number }
 
@@ -27,6 +29,8 @@ export interface NameOut {
   expiry_filter: ExpiryFilter;
   timezone: string | null;
   parent_name: string | null;     // coupled: surface modelled from this name's fit by its strategy script
+  currency: string | null;        // picks the discount curve of a div repo forward
+  forward_source: ForwardSource;  // the forward its fits use
   last_snapshot_ts: string | null;
 }
 
@@ -40,6 +44,8 @@ export interface NameIn {
   active: boolean;
   timezone: string | null;
   parent_name?: string | null;
+  currency?: string | null;
+  forward_source?: ForwardSource;
 }
 
 export type NamePatch = Partial<Omit<NameIn, "name">>;
@@ -93,6 +99,9 @@ export interface MaturityParams {
   pct_inside: number | null;
   n_fit_quotes: number | null;
   n_outliers: number | null;
+  fit_method?: string | null;
+  /** the forward the fit was made on; null = implied */
+  forward_source?: ForwardSource | null;
 }
 
 type Nullable = (number | null)[];
@@ -107,7 +116,11 @@ export interface SmileOut {
   h_min: number;
   /** today's global sigmoid width (config.SMILE_SIGMOID_W), for drawing an expiry not fitted yet */
   model_w: number;
+  /** params.forward / discount_factor and the quote IVs are on this forward */
   params: MaturityParams;
+  forward_source: ForwardSource;
+  implied_forward: number | null;
+  implied_discount_factor: number | null;
   quotes: {
     strike: number[];
     is_call: boolean[];
@@ -344,6 +357,8 @@ export interface CoupledExpiry {
   curve: SmileCurve;
   parent_curve: SmileCurve;
   parent_model: SmileCurve | null;
+  model_forward?: number | null;      // a div repo run: the model's forward at the name's own spot
+  div_repo_forward?: number | null;
 }
 
 export interface CoupledSurface {
@@ -362,4 +377,25 @@ export interface CoupledSurface {
   start: StartCall[];
   log: Record<string, number | string | boolean | null>[];
   expiries: CoupledExpiry[];
+  on_snapshot_ts?: string | null;     // a div repo run: stored at the name's own snapshot
+  on_spot?: number | null;
+  parent_carry?: "implied" | "div_repo";   // the parent's carry: its implied forwards, or its marked div repo
+  payouts?: { date: string; cash: number; index_units: number }[];   // the fund's marked dividends paid
+}
+
+export type DivRepoKind = "discount" | "repo" | "divs";
+export interface RatePoint { tenor_years: number; rate: number }
+export interface DivPoint { ex_date: string; amount: number; kind: "announced" | "projected" }
+export interface DivRepoVersion {
+  version_id: number; as_of: string; entered_ts: string; note: string | null; rates: RatePoint[]; divs: DivPoint[];
+}
+export interface DivRepoVersionIn { as_of: string; note: string | null; rates?: RatePoint[]; divs?: DivPoint[] }
+export interface DivRepoForwardRow {
+  expiry: string; T: number | null; tau: number;
+  implied_forward: number | null; implied_discount_factor: number | null;
+  div_repo_forward: number | null; div_repo_discount_factor: number | null; diff_bp: number | null;
+}
+export interface DivRepoForward {
+  name: string; currency: string | null; forward_source: ForwardSource; snapshot_ts: string | null; spot: number | null;
+  versions: Partial<Record<DivRepoKind, number | null>>; error: string | null; rows: DivRepoForwardRow[];
 }

@@ -5,10 +5,12 @@ and the expiry of every call it holds or sells. Expiries must therefore follow f
 path. Those dates become the nodes of the parent paths and conditional call tables (vol_fitter.etf.paths). Then the
 real run steps through the nodes on every path at once:
     accrue    u *= exp(Q(d) - Q(prev) - fee dt)            (Q: the index's cumulative dividend yield)
+    pay       u -= D / S                                   (the fund's marked dividends going ex today, if given)
     settle    u += sum n (S - K)^+ / S                     (calls expiring today; n < 0 for a short)
     surface   NAV = u S + sum n C                          (surface dates: live calls at the model's conditional value)
     trade     strategy.trade(book)                         (trade dates before the last surface date)
 Trading at the model's price leaves NAV unchanged on the day, so the order of surface and trade doesn't matter.
+Marked dividends are cash per share in the fund's own price; they are paid in index units, D nav0 / price.
 """
 from __future__ import annotations
 
@@ -117,7 +119,8 @@ class Book:
     def distribute(self, cash) -> None:
         """Pay `cash` per share out of the fund, selling index units."""
         self._run.u = self._run.u - np.asarray(cash, float) / self.spot
-        self._run.row["distributed_pct"] = 100 * float(np.mean(cash / self.equity))
+        row = self._run.row
+        row["distributed_pct"] = row.get("distributed_pct", 0.0) + 100 * float(np.mean(cash / self.equity))
         self._nav = None
 
     def session(self, d: date) -> date:
@@ -140,11 +143,18 @@ class StrategyRun:
     surface: list[date]
     nav: np.ndarray                  # (paths, len(surface))
     log: list[dict] = field(default_factory=list)
+    price: float | None = None       # the fund's price today the run is scaled to (None: index units)
+    payouts: list[tuple[date, float]] = field(default_factory=list)   # marked dividends paid, index units per share
+
+    @property
+    def scale(self) -> float:
+        return 1.0 if self.price is None else self.price / self.nav0
 
 
 class _Run:
-    def __init__(self, strategy: Strategy, pricer, carry: Carry, session):
+    def __init__(self, strategy: Strategy, pricer, carry: Carry, session, payouts: dict[date, float] | None = None):
         self.strategy, self.pricer, self.carry, self.session = strategy, pricer, carry, session
+        self.payouts = payouts or {}
         self.u = np.ones(pricer.n_paths)
         self.live: list[Position] = []
         self.expiries: set[date] = set()     # every expiry traded, for the dry run
@@ -160,6 +170,9 @@ class _Run:
             self.u = self.u * np.exp(self.carry.div_index(d) - self.carry.div_index(prev) - fee * (d - prev).days / 365.0)
             S = self.pricer.spot(d)
             self.row = {"date": d, "trade": d in trade_dates}
+            if d in self.payouts:
+                self.row["distributed_pct"] = 100 * float(np.mean(self.payouts[d] / (self.u * S)))
+                self.u = self.u - self.payouts[d] / S
             expiring = [p for p in self.live if p.expiry == d]
             self.live = [p for p in self.live if p.expiry != d]
             paid = sum((p.units * np.maximum(S - p.strike, 0.0) for p in expiring), np.zeros_like(S))
@@ -192,18 +205,36 @@ def trade_dates(strategy: Strategy, asof: date, surface: list[date], session) ->
     return sorted(d for d in moved if asof < d < last)
 
 
-def dates_needed(strategy: Strategy, carry: Carry, surface: list[date], session) -> tuple[list[date], list[date]]:
-    """(trade dates, every node): a dry run on the forward path records the expiry of every call it touches."""
+def ex_sessions(distributions, asof: date, surface: list[date], session) -> dict[date, float]:
+    """{session: cash} for the dividends going ex in (asof, last surface date], moved to sessions."""
+    out: dict[date, float] = {}
+    for d, cash in distributions:
+        s = session(d)
+        if asof < s <= max(surface):
+            out[s] = out.get(s, 0.0) + float(cash)
+    return out
+
+
+def dates_needed(strategy: Strategy, carry: Carry, surface: list[date], session,
+                 distributions=()) -> tuple[list[date], list[date]]:
+    """(trade dates, every node): a dry run on the forward path records the expiry of every call it touches; the
+    marked dividends' ex-dates are nodes too."""
     trades = trade_dates(strategy, carry.asof, surface, session)
+    ex = set(ex_sessions(distributions, carry.asof, surface, session))
     run = _Run(strategy, DryPricer(carry), carry, session)
     run.live = _start(strategy, carry, session)
     run.expiries = {p.expiry for p in run.live}
-    run.step(sorted(set(trades) | set(surface) | run.expiries), set(trades), list(surface))
-    return trades, sorted(set(trades) | set(surface) | run.expiries)
+    run.step(sorted(set(trades) | set(surface) | run.expiries | ex), set(trades), list(surface))
+    return trades, sorted(set(trades) | set(surface) | run.expiries | ex)
 
 
 def run_strategy(strategy: Strategy, fund: Fund, carry: Carry, trades: list[date], surface: list[date],
-                 session) -> StrategyRun:
+                 session, distributions=(), price: float | None = None) -> StrategyRun:
+    """distributions: (ex-date, cash per share) in the fund's price `price` (default: the script's own)."""
+    price = strategy.price if price is None else price
+    cash = ex_sessions(distributions, carry.asof, surface, session)
+    if cash and price is None:
+        raise StrategyError("dividends to pay need the fund's price today")
     pricer = FundPricer(fund)
     run = _Run(strategy, pricer, carry, session)
     run.live = _start(strategy, carry, session)
@@ -213,5 +244,7 @@ def run_strategy(strategy: Strategy, fund: Fund, carry: Carry, trades: list[date
         start.append({"units": p.units, "strike": p.strike, "strike_pct": 100 * p.strike / carry.spot,
                       "expiry": p.expiry, "value_pct": 100 * p.units * value / carry.spot})
     nav0 = carry.spot * (1 + sum(s["value_pct"] for s in start) / 100)
+    run.payouts = {d: c * nav0 / price for d, c in cash.items()}
     nav, log = run.step(list(fund.nodes), set(trades), list(surface))
-    return StrategyRun(nav0=nav0, start=start, surface=list(surface), nav=nav, log=log)
+    return StrategyRun(nav0=nav0, start=start, surface=list(surface), nav=nav, log=log, price=price,
+                       payouts=sorted(run.payouts.items()))

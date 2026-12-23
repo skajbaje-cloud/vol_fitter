@@ -19,6 +19,8 @@ from vol_fitter.snapshot.universe_cache import UniverseCache
 logger = get_logger(__name__)
 
 _RAW_QUOTE_COLS = [c.name for c in schema.raw_quotes.columns if c.name != "id"]
+_FORWARD_COLS = ["expiry_date", "T", "forward", "discount_factor", "n_strikes_forward", "n_strikes_df",
+                 "forward_fit_resid", "df_fit_resid"]
 _MATURITY_COLS = [
     "name_id", "snapshot_ts", "expiry_date", "T", "forward", "discount_factor",
     "n_strikes_forward", "n_strikes_df", "forward_fit_resid", "df_fit_resid",
@@ -56,7 +58,14 @@ def run_snapshot(repo: VolFitterRepository, underlying: str, chain_ric: str | No
     priced["name_id"] = name_id
     priced["snapshot_ts"] = meta.snapshot_ts
 
-    forwards_df = pd.DataFrame([f.__dict__ for f in forwards])
+    forwards_df = pd.DataFrame([f.__dict__ for f in forwards], columns=_FORWARD_COLS)
+    # Every quoted expiry gets a row, forward left NULL where put-call parity gave none (too few two-sided pairs):
+    # the snapshot is still listed, and a div repo forward can price its quotes later.
+    missing = quotes[~quotes["expiry_date"].isin(forwards_df["expiry_date"])].groupby("expiry_date", as_index=False)["T"].first()
+    if len(missing):
+        logger.warning("%s: no implied forward for %d of %d expiries", underlying, len(missing),
+                       quotes["expiry_date"].nunique())
+        forwards_df = pd.concat([forwards_df, missing], ignore_index=True) if len(forwards_df) else missing
     forwards_df["name_id"] = name_id
     forwards_df["snapshot_ts"] = meta.snapshot_ts
 

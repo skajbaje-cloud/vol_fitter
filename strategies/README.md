@@ -8,6 +8,14 @@ modelled instead: its strategy script is run on simulated paths of the parent, c
    files only; **Fit** also stores the surface as the name's fit, so Plots and the rest of the console show it.
    The Fit button in Underlyings does the same for one name; *Fit N* on a selection skips a coupled name whose
    parent has no newer fit.
+3. To see the name's own quotes against its modelled surface, give it a currency and set **Forward** = Div repo
+   (Underlyings), enter its dividends and repo in the **Div repo** tab, and snap it. A Fit then lands on its own latest
+   snapshot, on the div repo forward, and the model pays the name's marked dividends (ex after that snapshot, in its
+   price there). With Forward = Implied it lands at the parent's snapshot, with no quotes, and pays nothing the script
+   doesn't `distribute()`.
+4. The parent's carry follows the forward the parent was fitted on: fitted on its div repo, the model drifts the index
+   at its marked discount rate + repo and takes its marked dividends; fitted on the implied forward, it uses the
+   monthlies' forwards and discount factors.
 
 ## The script
 
@@ -53,4 +61,6 @@ are numpy arrays over paths, and any notional or strike you pass back can be one
 
 Rules: an expiry must follow from the date alone, never from the path (the engine finds every date it needs with a
 dry run first). Options are European, cash-settled calls valued at the model's conditional prices. Dividends of the
-parent are reinvested at the yield implied by its forwards; the fee comes out of the holding daily.
+parent are reinvested (its marked ones, or the yield its implied forwards imply); the fund holds the index without
+lending it, so it grows at r + repo on a div repo parent; the fee comes out of the holding daily. Don't also
+`distribute()` the dividends the name has marked: on its div repo forward the engine pays those.
