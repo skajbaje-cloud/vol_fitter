@@ -244,7 +244,9 @@ div_repo, `Carry.from_div_repo` takes F and DF from its marked curve, repo and d
 ex-dates), and a holder of the index grows at `b = r + repo` (it doesn't lend the index), so the reinvested dividend
 yield is `Q(t) = ln S0 + b(t)t − ln F(t)`; on implied, the monthlies as before (holder earns r). A coupled name on
 div_repo pays its own marked dividends going ex after its snapshot: the engine adds their ex-dates to the grid and
-takes `D · NAV0 / price` index units per share off the holding there, the price being the name's spot at its snapshot
-(which also scales the surface). The name's own repo enters only its div repo forward, which the Coupled tab compares
+pays each as the same fraction of the fund on every path, `D · NAV0 / price` index units over the fund's expected NAV
+that day, the price being the name's spot at its snapshot (which also scales the surface). The mean payment is D, so
+the forward is the cash dividend's; paying D in cash on every path instead drove the worst of 200,000 paths below zero
+NAV within six months (2026-12-23, GPIQ at 0.45 a month), which broke the smile fit. The name's own repo enters only its div repo forward, which the Coupled tab compares
 against the model's: the gap left is (parent repo − fee − the name's repo) in drift, plus the days between the two
 snapshots. `forward_check` is now against the model's own expected NAV (dividends paid, holder's growth, fee).

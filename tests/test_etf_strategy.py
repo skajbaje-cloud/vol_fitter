@@ -108,7 +108,8 @@ def test_engine_pays_marked_dividends():
     run = run_strategy(Hold(), FakeFund(), carry, [], [E2], session, [(E1, 2.0)], price=50.0)
     assert run.nav0 == 100.0 and run.scale == 0.5
     assert run.payouts == [(E1, 4.0)]            # 2 a share at a price of 50 = 4 index units at NAV 100
-    np.testing.assert_allclose(run.nav[:, 0], [120 - 4, 80 - 4])
+    np.testing.assert_allclose(run.nav[:, 0], [120 * 0.96, 80 * 0.96])     # 4% of the fund: 4 of an expected 100
+    assert run.log[1]["date"] == E1 and run.log[1]["distributed_pct"] == pytest.approx(4.0)
     with pytest.raises(StrategyError, match="price"):
         run_strategy(Hold(), FakeFund(), carry, [], [E2], session, [(E1, 2.0)])
 

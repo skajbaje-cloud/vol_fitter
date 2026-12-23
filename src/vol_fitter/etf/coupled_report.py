@@ -6,6 +6,7 @@ import json
 import numpy as np
 
 from vol_fitter.coupling.marginals import model_smile_error
+from vol_fitter.etf import book
 from vol_fitter.etf.surface import fit_smile, implied_vols
 
 ENGINE_NOTES = [
@@ -23,11 +24,8 @@ Z_GRID = np.linspace(-2.5, 2.5, 51)
 
 
 def expected_nav(run, carry, fee: float, d) -> float:
-    """The fund's forward NAV at d (index units): today's NAV and less each dividend paid, grown as a holder of the
-    index grows less the fee. Options traded at the model's prices don't change it."""
-    def grow(a, b):
-        return carry.growth(b) / carry.growth(a) * np.exp(-fee * (b - a).days / 365.0)
-    return run.nav0 * grow(carry.asof, d) - sum(c * grow(t, d) for t, c in run.payouts if t <= d)
+    """The fund's forward NAV at d (index units), after anything going ex that day."""
+    return book.expected_nav(run.nav0, run.payouts, carry, fee, d, ex_today=True)
 
 
 def surface_json(name, strategy, parent, run, nodes, T, paths, carry, monthly, cfg, written: bool, on: dict | None = None):

@@ -11,7 +11,7 @@ modelled instead: its strategy script is run on simulated paths of the parent, c
 3. To see the name's own quotes against its modelled surface, give it a currency and set **Forward** = Div repo
    (Underlyings), enter its dividends and repo in the **Div repo** tab, and snap it. A Fit then lands on its own latest
    snapshot, on the div repo forward, and the model pays the name's marked dividends (ex after that snapshot, in its
-   price there). With Forward = Implied it lands at the parent's snapshot, with no quotes, and pays nothing the script
+   price there; each as the same fraction of the fund on every path, so the average payment is the amount marked). With Forward = Implied it lands at the parent's snapshot, with no quotes, and pays nothing the script
    doesn't `distribute()`.
 4. The parent's carry follows the forward the parent was fitted on: fitted on its div repo, the model drifts the index
    at its marked discount rate + repo and takes its marked dividends; fitted on the implied forward, it uses the

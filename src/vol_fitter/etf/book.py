@@ -5,12 +5,15 @@ and the expiry of every call it holds or sells. Expiries must therefore follow f
 path. Those dates become the nodes of the parent paths and conditional call tables (vol_fitter.etf.paths). Then the
 real run steps through the nodes on every path at once:
     accrue    u *= exp(Q(d) - Q(prev) - fee dt)            (Q: the index's cumulative dividend yield)
-    pay       u -= D / S                                   (the fund's marked dividends going ex today, if given)
+    pay       u *= 1 - D / E[NAV]                          (the fund's marked dividends going ex today, if given)
     settle    u += sum n (S - K)^+ / S                     (calls expiring today; n < 0 for a short)
     surface   NAV = u S + sum n C                          (surface dates: live calls at the model's conditional value)
     trade     strategy.trade(book)                         (trade dates before the last surface date)
 Trading at the model's price leaves NAV unchanged on the day, so the order of surface and trade doesn't matter.
-Marked dividends are cash per share in the fund's own price; they are paid in index units, D nav0 / price.
+Marked dividends are cash per share in the fund's own price, D nav0 / price in index units. Each is paid as the same
+fraction of the fund on every path, D over the fund's expected NAV that day, so the mean payment is D and the forward
+is the cash dividend's, but a path that has crashed pays less and NAV stays positive (a fixed cash amount on every
+path drives the worst of 200,000 paths below zero within months).
 """
 from __future__ import annotations
 
@@ -154,7 +157,7 @@ class StrategyRun:
 class _Run:
     def __init__(self, strategy: Strategy, pricer, carry: Carry, session, payouts: dict[date, float] | None = None):
         self.strategy, self.pricer, self.carry, self.session = strategy, pricer, carry, session
-        self.payouts = payouts or {}
+        self.payouts = payouts or {}         # ex session -> fraction of the fund paid out
         self.u = np.ones(pricer.n_paths)
         self.live: list[Position] = []
         self.expiries: set[date] = set()     # every expiry traded, for the dry run
@@ -171,8 +174,8 @@ class _Run:
             S = self.pricer.spot(d)
             self.row = {"date": d, "trade": d in trade_dates}
             if d in self.payouts:
-                self.row["distributed_pct"] = 100 * float(np.mean(self.payouts[d] / (self.u * S)))
-                self.u = self.u - self.payouts[d] / S
+                self.row["distributed_pct"] = 100 * self.payouts[d]
+                self.u = self.u * (1.0 - self.payouts[d])
             expiring = [p for p in self.live if p.expiry == d]
             self.live = [p for p in self.live if p.expiry != d]
             paid = sum((p.units * np.maximum(S - p.strike, 0.0) for p in expiring), np.zeros_like(S))
@@ -244,7 +247,18 @@ def run_strategy(strategy: Strategy, fund: Fund, carry: Carry, trades: list[date
         start.append({"units": p.units, "strike": p.strike, "strike_pct": 100 * p.strike / carry.spot,
                       "expiry": p.expiry, "value_pct": 100 * p.units * value / carry.spot})
     nav0 = carry.spot * (1 + sum(s["value_pct"] for s in start) / 100)
-    run.payouts = {d: c * nav0 / price for d, c in cash.items()}
+    paid = sorted((d, c * nav0 / price) for d, c in cash.items())
+    run.payouts = {d: D / expected_nav(nav0, paid[:i], carry, strategy.fee, d) for i, (d, D) in enumerate(paid)}
+    if any(q >= 1.0 for q in run.payouts.values()):
+        raise StrategyError("a marked dividend is at least the fund's expected NAV on its ex-date")
     nav, log = run.step(list(fund.nodes), set(trades), list(surface))
-    return StrategyRun(nav0=nav0, start=start, surface=list(surface), nav=nav, log=log, price=price,
-                       payouts=sorted(run.payouts.items()))
+    return StrategyRun(nav0=nav0, start=start, surface=list(surface), nav=nav, log=log, price=price, payouts=paid)
+
+
+def expected_nav(nav0: float, payouts, carry: Carry, fee: float, d: date, ex_today: bool = False) -> float:
+    """The fund's expected NAV at d (index units): today's NAV and less each dividend paid, grown as a holder of the
+    index grows less the fee. Options traded at the model's prices don't change it. ex_today: after the dividends
+    going ex on d (else before)."""
+    def grow(a, b):
+        return carry.growth(b) / carry.growth(a) * np.exp(-fee * (b - a).days / 365.0)
+    return nav0 * grow(carry.asof, d) - sum(D * grow(t, d) for t, D in payouts if t < d or (ex_today and t == d))

@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import least_squares
 
+from vol_fitter.coupling.models import CouplingError
 from vol_fitter.pricing import jackel_iv
 from vol_fitter.smile.delta_smile import smile_vol
 
@@ -12,6 +13,9 @@ def implied_vols(price_T: np.ndarray, T: float, sd_lo: float = -3.0, sd_hi: floa
                  n: int = 56) -> tuple[float, np.ndarray, np.ndarray]:
     """(forward, k = ln K/F, vol): OTM calls and puts priced off the paths, inverted against the paths' own mean
     (undiscounted: the discount factor cancels in the inversion)."""
+    bad = int(np.sum(~(price_T > 0)))
+    if bad:
+        raise CouplingError(f"{bad} of {len(price_T)} simulated fund prices are zero, negative or NaN")
     F = float(np.mean(price_T))
     x = price_T / F
     sd = float(np.std(np.log(x)))
