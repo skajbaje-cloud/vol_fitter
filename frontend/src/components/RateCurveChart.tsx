@@ -1,12 +1,9 @@
 import { useMemo } from "react";
-import { changes, fmtBp, fmtDay } from "../lib/rates";
+import { YEAR_TICKS, changes, fmtBp, fmtDay } from "../lib/rates";
 import type { CurvePoint } from "../types";
 import { Plot, SERIES_COLORS, axis } from "./Plot";
 
 export interface CurveLine { label: string; points: CurvePoint[] }
-
-// Square root of time spreads out the front, where most expiries are.
-const TICKS: [number, string][] = [[1 / 12, "1M"], [0.25, "3M"], [0.5, "6M"], [1, "1Y"], [2, "2Y"], [3, "3Y"], [5, "5Y"], [10, "10Y"], [20, "20Y"], [30, "30Y"]];
 
 /** Zero rate by maturity: the chosen snap, and an earlier one to compare with. */
 export function RateCurveChart({ now, before }: { now: CurveLine; before: CurveLine | null }) {
@@ -22,7 +19,7 @@ export function RateCurveChart({ now, before }: { now: CurveLine; before: CurveL
       line: { color, width: 2, ...extra }, marker: { color, size: 8, line: { color: "#1a1a19", width: 2 } },
     });
     const longest = Math.max(...[...now.points, ...(before?.points ?? [])].map((p) => p.tenor_years));
-    const ticks = TICKS.filter(([t]) => t <= longest * 1.02);
+    const ticks = YEAR_TICKS.filter(([t]) => t <= longest * 1.02);
     return {
       data: [...(before ? [line(before, SERIES_COLORS[1], { dash: "dot" })] : []), line(now, SERIES_COLORS[0], {})],
       layout: {

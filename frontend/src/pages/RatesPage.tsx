@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { CurveSettings } from "../components/CurveSettings";
+import { DiscountSpreadPanel } from "../components/DiscountSpreadPanel";
 import { RateCurveChart } from "../components/RateCurveChart";
 import { RateCurveTable } from "../components/RateCurveTable";
 import { SOFR, fmtDay, snapLabel, snapTime, zoneName } from "../lib/rates";
@@ -126,6 +127,7 @@ export function RatesPage() {
           {!adding && <button type="button" className="add-series" onClick={() => setAdding(true)}>Add another curve</button>}
         </>
       )}
+      <DiscountSpreadPanel key={curve.currency} curve={curve} />
       {now && now.points.length > 0 && <div className="panel"><RateCurveTable points={now.points} before={before?.points} beforeLabel={before ? snapLabel(before) : null} /></div>}
     </div>
   );

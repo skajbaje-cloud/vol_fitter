@@ -44,6 +44,7 @@ class NameOut(BaseModel):
     parent_name: str | None = None    # coupled: surface modelled from this name's fit by strategies/<name>.py
     currency: str | None = None       # picks the discount curve of a div repo forward
     forward_source: ForwardSource = "implied"   # the forward its fits use
+    exercise_style: Literal["A", "E"] | None = None   # None: not asked LSEG yet
     last_snapshot_ts: datetime | None = None
 
 

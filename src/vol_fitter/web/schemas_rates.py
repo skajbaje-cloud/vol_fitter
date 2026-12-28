@@ -7,6 +7,9 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
 
+from vol_fitter import config
+from vol_fitter.web.schemas_schedule import Day, ScheduleRunOut, ScheduleTimes
+
 _FIELD = r"^[A-Za-z][A-Za-z0-9_.]{0,31}$"
 
 
@@ -102,3 +105,63 @@ class RateRunOut(BaseModel):
     n_stored: int
     n_already: int
     snap_id: int | None
+
+
+class RateScheduleIn(ScheduleTimes):
+    pass
+
+
+class RateScheduleRowOut(BaseModel):
+    curve_id: int
+    name: str
+    timezone: str
+    enabled: bool
+    days: list[Day]
+    times: list[str]                 # "HH:MM", sorted, local to `timezone`
+    next_fire_utc: datetime | None
+    next_fire_label: str | None
+    last_run: ScheduleRunOut | None
+
+
+class BoxPointOut(BaseModel):
+    expiry: date
+    tau: float                       # years between settlement dates
+    n_strikes: int
+    discount_factor: float
+    forward: float
+    spread: float                    # over the curve, decimal
+
+
+class BoxOut(BaseModel):
+    name: str
+    currency: str
+    snapshot_ts: datetime
+    market_ts: datetime
+    curve_snap_id: int
+    curve_market_ts: datetime
+    curve_source: str
+    suggested: float | None          # middle of the longer expiries; the user decides
+    points: list[BoxPointOut]
+
+
+class SpreadPoint(BaseModel):
+    tenor_years: float = Field(gt=0, le=50)
+    spread: float = Field(ge=-0.05, le=0.05)      # decimal; 0.0043 = 43bp
+
+
+class SpreadMarkIn(BaseModel):
+    applies_from: date               # from the start of that day, in the curve's time zone
+    points: list[SpreadPoint] = Field(min_length=1, max_length=20)
+    clearing_house: str = Field(config.DEFAULT_CLEARING_HOUSE, pattern=r"^[A-Z]{2,8}$")
+    note: str | None = Field(None, max_length=255)
+
+
+class SpreadMarkOut(BaseModel):
+    mark_id: int
+    currency: str
+    clearing_house: str
+    applies_from: datetime           # curve's time zone
+    entered_ts: datetime
+    note: str | None
+    points: list[SpreadPoint]
+    in_force: bool

@@ -22,6 +22,7 @@ class NameRecord:
     parent_name: str | None = None  # coupled to this name: surface from its fit via the strategy script
     currency: str | None = None  # ISO code; picks the discount curve for a div repo forward
     forward_source: str | None = None  # what its fits use: None/"implied" (put-call parity) | "div_repo"
+    exercise_style: str | None = None  # "A" | "E" from LSEG; set by set_exercise_style, ignored on insert
     name_id: int | None = None  # set when read back from the database, ignored on insert
 
 

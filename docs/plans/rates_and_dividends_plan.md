@@ -1,6 +1,6 @@
 # Rate curves, discounting spread and dividend schedules
 
-**Status, 28 Dec 2026: step 1, the Rates tab, is built, tested and merged into main.** Steps 2 to 6 are not started.
+**Status, 28 Dec 2026: step 1, the Rates tab, is live. Steps 2 to 6 are built and tested on branch `claude/dividends-carry` in both projects, and not live yet.** Each step has a "Built" note saying where it differs from the plan. Steps 7 and 8 are later.
 
 The goal is a dividend schedule and a repo spread per name that you have looked at and accepted, on a rate curve snapped from LSEG. American options can then be priced as American.
 
@@ -159,6 +159,8 @@ Rates   [USD SOFR v]  [Snap now]  [Backfill from ...]      last: 28 Dec 10:15 NY
 
 **Done when:** one full trading day shows both curve runs `done`, each before that slot's first option snap.
 
+**Built, 28 Dec:** a scheduled snap fired on the test database and was stored before the names due at the same minute. The full trading day can only be checked once this is live.
+
 **Needs your OK:** two new tables, a restart.
 
 ## Step 3: discounting spread
@@ -183,6 +185,8 @@ Discounting spread   USD · OCC   [Save mark]   in force: 28 Dec · +43bp
 **Tests:** a known spread recovered from made-up European quotes; a mark applies from its time and not before; changing the mark moves no saved forward.
 
 **Done when:** the panel shows 39 to 47bp for the 21 to 24 Dec NDX snaps, and you've saved a USD mark.
+
+**Built, 28 Dec:** NDX's 20 snaps of 21 to 24 Dec give 39.7 to 48.6bp on the curve in force at each snap, a little wider than the 39 to 47bp above. The USD mark is yours to make on the live console.
 
 **Needs your OK:** two new tables, a restart.
 
@@ -269,6 +273,14 @@ Build `OptionBatch` directly from these rates. Leave `CarryCalculator` alone, be
 
 **Done when:** you've reviewed SPY, QQQ, XLE, AAPL, NVDA and JPM.
 
+**Built, 28 Dec:** SPY and QQQ match the table above within 2 cents and 3bp. What differs from the plan:
+
+- The guess repeats until it settles instead of three times. SPY needs about 10 passes.
+- Trading days come from a rule in the code, so `exchange_calendars` isn't needed. An ex-date that would land on a Monday holiday goes to the Tuesday; other closed days go to the day before. This matches LSEG's June dates for 2022 to 2026.
+- `names.exercise_style` is filled at a name's first snap. Until then the service goes by the RIC, and the screen says so.
+- Box spreads from American names carry a few bp of tree error, so they are a cross-check only.
+- The service was tested on copies of the data. Its login can't see the test database.
+
 **Needs your OK:** `exercise_style` column; `currency = USD` on the US names that have none (fits don't use it while they're on the implied forward); installing `exchange_calendars` in the carry_rlhf environment.
 
 ## Step 5: slider screen
@@ -298,6 +310,12 @@ Dividends  [SPY.N v] [24 Dec 12:19 NY v]  SOFR 23 Dec close · d +43bp   [Get LS
 
 **Done when:** dragging feels immediate on SPY and NVDA, and you're happy with the picture.
 
+**Built, 28 Dec:** dragging on SPY redraws in about 40 ms, and the full chain follows in 0.2 to 0.4 s after you stop. What differs from the plan:
+
+- 101 tree steps while dragging and 201 for the full chain. Vols hold to 0.02 points of an 801-step tree (0.03 while dragging) up to half a standard deviation in the money. Deeper in, where a price is nearly all intrinsic, prices hold to about a cent on a $100 stock.
+- The chart opens near the money, with a switch to all strikes.
+- You can add a dividend LSEG doesn't list, and set one to 0 to strike it out.
+
 **Needs your OK:** a restart, and starting the carry service.
 
 ## Step 6: contribute
@@ -318,6 +336,13 @@ Dividends  [SPY.N v] [24 Dec 12:19 NY v]  SOFR 23 Dec close · d +43bp   [Get LS
 **Tests:** save, reload and rebuild give the same forwards; GPIQ's forwards and fits are identical before and after.
 
 **Done when:** you've contributed one name and reloaded it.
+
+**Built, 28 Dec:** on the test database, AAPL was contributed with an amount changed, a date moved, one dividend struck out, one added and the repo moved. It came back with the same rows and forwards, and carried over to a snap three days later. GPIQ's forwards and fits are identical on main and on this branch. Details the plan left open:
+
+- Opening a contribution on a later snap keeps its amounts, and its dates where you moved them. LSEG wins where it has since announced a dividend, and for dates beyond the contribution.
+- `L` is also solved again if the snap's curve or discounting spread has changed.
+- `started_from` can also be `mark`, for one that began from an earlier contribution. In `carry_rlhf`, `carry_divs` also needed the kind `manual`; `init_db` widens both constraints.
+- If the service is down when you contribute, the contribution is saved and the screen says its training copy wasn't.
 
 **Needs your OK:** two new tables, the constraint change in `carry_rlhf`, a restart.
 

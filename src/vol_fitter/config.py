@@ -67,6 +67,15 @@ SCHEDULE_MISSED_LOOKBACK_DAYS = 3      # how far back missed firings are recorde
 
 # ---- rate curves ----
 DAILY_CURVE_TIME = "17:00"             # market time a daily curve is stamped at: only later option snaps can use it
+DEFAULT_CLEARING_HOUSE = "OCC"        # whose discounting spread listed US options use
+BOX_MAX_LOG_MONEYNESS, BOX_MIN_STRIKES = 0.6, 6
+BOX_MIN_TAU = 0.08                    # years; nearer expiries turn a tick of price into tens of bp
+BOX_SUGGEST_MIN_TAU = 0.7             # the suggested spread is the middle of expiries this long or longer
+RATE_SNAP_TIMES = ("10:15", "15:15")   # a new curve's schedule, in its own time zone
+
+# ---- carry service (carry_rlhf): dividends, repo and American vols for the Dividends tab ----
+CARRY_SERVICE_URL = os.environ.get("CARRY_SERVICE_URL", "http://127.0.0.1:8010")
+CARRY_TIMEOUT_S, CARRY_LSEG_TIMEOUT_S = 10.0, 60.0
 
 # ---- pricing hyperparameters ----
 # Strike-selection band for the forward (F) LAD regression stage, in

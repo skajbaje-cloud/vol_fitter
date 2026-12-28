@@ -43,6 +43,18 @@ class CurvePoint:
 
 
 @dataclass(frozen=True)
+class SpreadMark:
+    """A discounting spread over the curve, as marked by the user."""
+    currency: str
+    clearing_house: str
+    applies_from: datetime                # same clock as snapshots.snapshot_ts
+    points: tuple[tuple[float, float], ...]   # (years, spread), one point = flat
+    entered_ts: datetime | None = None
+    note: str | None = None
+    mark_id: int | None = None
+
+
+@dataclass(frozen=True)
 class CurveSnap:
     snap_ts: datetime                     # same clock as snapshots.snapshot_ts
     value_date: date | None               # the date LSEG's values are for

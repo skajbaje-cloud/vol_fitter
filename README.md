@@ -51,7 +51,7 @@ looked up from the `names` table.
 
 ## Web console
 
-React + Plotly frontend in `frontend/`, served by FastAPI. Four tabs:
+React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
 
 - **Plots**: smiles vs 1 − call Δ, strike or moneyness; overlay and diff
   series. The Grid view shows every expiry of one snapshot, or one expiry
@@ -61,6 +61,12 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Four tabs:
 - **Underlyings**: one row per name to register, snapshot, schedule, fit and
   delete. Delete is soft: the data is kept, and adding the RIC again brings
   it back.
+- **Rates**: the SOFR zero curve snapped from LSEG, and the discounting spread
+  you mark over it from index box spreads.
+- **Dividends**: a name's dividends and repo on sliders, under its call and
+  put vols, started from LSEG's schedule or its implied forwards. Contributing
+  saves them; fits don't use them yet. Needs the carry service from the
+  carry_rlhf project running (`python -m carry_rlhf.service`).
 - **Logs**: recent server log lines (in memory, cleared on restart).
 
 Because the repo lives on Google Drive (which can't hold `node_modules`),

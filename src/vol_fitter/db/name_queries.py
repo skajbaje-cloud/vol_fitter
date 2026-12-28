@@ -26,7 +26,7 @@ def _to_record(row) -> NameRecord:
         name=row.name, chain_ric=row.chain_ric, display_name=row.display_name, active=bool(row.active),
         group_name=row.group_name, expiry_filter=row.expiry_filter or "all", timezone=row.timezone,
         parent_name=row.parent_name, currency=row.currency, forward_source=row.forward_source,
-        name_id=row.name_id,
+        exercise_style=row.exercise_style, name_id=row.name_id,
     )
 
 
@@ -65,6 +65,11 @@ class NameQueriesMixin:
                 conn.execute(update(schema.names).where(schema.names.c.name == name).values(**fields))
             logger.info("updated name '%s': %s", name, fields)
         return self.get_name(name)
+
+    def set_exercise_style(self, name_id: int, style: str) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(update(schema.names).where(schema.names.c.name_id == name_id).values(exercise_style=style))
+        logger.info("name_id %s has %s options", name_id, {"A": "American", "E": "European"}[style])
 
     def delete_name(self, name: str) -> None:
         """Soft delete: the name disappears from every listing; its snapshots, quotes and fits stay."""

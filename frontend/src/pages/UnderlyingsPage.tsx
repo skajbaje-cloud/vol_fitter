@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { CheckView } from "../components/NameEditor";
+import { RateScheduleRows } from "../components/RateScheduleRow";
 import { SchedulerStatus } from "../components/SchedulerStatus";
 import { type MenuItem, SelectMenu } from "../components/SelectMenu";
 import { UnderlyingsTable } from "../components/UnderlyingsTable";
@@ -246,6 +247,7 @@ export function UnderlyingsPage({ names, onNamesChanged, onOpenInPlots }: Props)
   return (
     <div className="panel">
       <SchedulerStatus status={status} busy={saving} onPause={pause} />
+      <RateScheduleRows tick={status} onSaved={loadStatus} />
       <div className="names-bar">
         <SelectMenu items={menu} />
         <form className="add-rics" onSubmit={(e) => { e.preventDefault(); lookUp(); }}>

@@ -2,7 +2,8 @@ import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
   DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
-  RateCurve, RateCurveIn, RateSnap, RateSnapDetail,
+  CarryGuess, CarryMark, CarryMarkIn, CarryRlhf, CarrySchedule, CarryVols, CarryVolsIn, DivFetch,
+  BoxOut, RateCurve, RateCurveIn, RateScheduleRow, RateSnap, SpreadMark, SpreadPoint, RateSnapDetail,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -103,6 +104,23 @@ export const api = {
   saveRateCurve: (id: number, c: RateCurveIn) => post<RateCurve>(`api/rates/curves/${id}`, c, "PUT"),
   snapRateCurve: (id: number) => post<JobOut>(`api/rates/curves/${id}/snap`, {}),
   backfillRateCurve: (id: number, start: string, end: string) => post<JobOut>(`api/rates/curves/${id}/backfill`, { start, end }),
+  rateSchedule: () => request<RateScheduleRow[]>("api/rates/schedule"),
+  saveRateSchedule: (curveId: number, s: Omit<ScheduleItemIn, "name">) => post<RateScheduleRow[]>(`api/rates/schedule/${curveId}`, s, "PUT"),
+  /** Names with European options, whose call/put pairs show the discounting spread. */
+  boxNames: () => request<string[]>("api/rates/box/names"),
+  box: (name: string, snapshot: string) => request<BoxOut>(`api/rates/box?${new URLSearchParams({ name, snapshot_ts: snapshot })}`),
+  spreadMarks: (currency: string, house: string) => request<SpreadMark[]>(`api/rates/discount-spread/${currency}?clearing_house=${house}`),
+  saveSpreadMark: (currency: string, m: { clearing_house: string; applies_from: string; points: SpreadPoint[] }) =>
+    post<SpreadMark[]>(`api/rates/discount-spread/${currency}`, m),
+  carrySchedule: (name: string, snapshot: string) => request<CarrySchedule>(`api/carry/${enc(name)}/schedule?${new URLSearchParams({ snapshot_ts: snapshot })}`),
+  carryGuess: (name: string, snapshot_ts: string) => post<CarryGuess>("api/carry/first-guess", { name, snapshot_ts }),
+  carryRlhf: (name: string) => request<CarryRlhf>(`api/carry/${enc(name)}/rlhf`),
+  carryVols: (body: CarryVolsIn) => post<CarryVols>("api/carry/vols", body),
+  /** The starting level that fits dividends and repo already set to this snap's forwards. */
+  carryLevel: (body: { name: string; snapshot_ts: string; repo: number; dividends: { ex_date: string; amount: number }[] }) => post<{ level: number }>("api/carry/level", body),
+  carryMarks: (name: string, snapshot: string) => request<CarryMark[]>(`api/carry/${enc(name)}/marks?${new URLSearchParams({ snapshot_ts: snapshot })}`),
+  contributeCarry: (name: string, m: CarryMarkIn) => post<{ mark_id: number; warning: string | null; marks: CarryMark[] }>(`api/carry/${enc(name)}/marks`, m),
+  fetchDividends: (names: string[]) => post<DivFetch[]>("api/carry/dividends/fetch", { names }),
   /** Newest first, unusable ones included. */
   rateSnaps: (id: number) => request<RateSnap[]>(`api/rates/curves/${id}/snaps?limit=500`),
   rateSnap: (snapId: number) => request<RateSnapDetail>(`api/rates/snaps/${snapId}`),

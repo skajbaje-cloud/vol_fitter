@@ -1,5 +1,5 @@
 // Rate curves: the SOFR settings LSEG was checked with, and how curves and snaps are written on screen.
-import type { RateCurveIn, CurvePoint, RateSnap } from "../types";
+import type { CurvePoint, RateCurveIn, RateSnap, SpreadPoint } from "../types";
 
 export const SOFR: RateCurveIn = {
   currency: "USD", label: "SOFR", ric_pattern: "USDSROIS{tenor}Z=R",
@@ -46,3 +46,19 @@ export function fmtBp(v: number | undefined): string {
   const s = Math.abs(v).toFixed(1);
   return s === "0.0" ? s : `${v > 0 ? "+" : "−"}${s}`;
 }
+
+// Charts by maturity use the square root of time, which spreads out the front, where most expiries are.
+export const YEAR_TICKS: [number, string][] = [[1 / 12, "1M"], [0.25, "3M"], [0.5, "6M"], [1, "1Y"], [2, "2Y"], [3, "3Y"], [5, "5Y"], [10, "10Y"], [20, "20Y"], [30, "30Y"]];
+
+/** A marked spread at t years: straight lines between its points, flat beyond them. Points are short to long. */
+export function spreadAt(points: SpreadPoint[], t: number): number {
+  const j = points.findIndex((p) => p.tenor_years >= t);
+  if (j <= 0) return points[j < 0 ? points.length - 1 : 0].spread;
+  const a = points[j - 1], b = points[j];
+  return a.spread + ((b.spread - a.spread) * (t - a.tenor_years)) / (b.tenor_years - a.tenor_years);
+}
+
+const bp = (d: number) => `${d < 0 ? "−" : "+"}${+Math.abs(1e4 * d).toFixed(1)} bp`;
+/** "+43 bp", or "+50 bp at 0.5y, +43 bp at 1y". */
+export const markText = (m: { points: SpreadPoint[] }) =>
+  m.points.length === 1 ? bp(m.points[0].spread) : m.points.map((p) => `${bp(p.spread)} at ${+p.tenor_years.toFixed(2)}y`).join(", ");

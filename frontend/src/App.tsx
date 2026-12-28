@@ -4,6 +4,7 @@ import { fmtTs } from "./lib/format";
 import { LabPage } from "./pages/LabPage";
 import { CoupledPage } from "./pages/CoupledPage";
 import { DivRepoPage } from "./pages/DivRepoPage";
+import { DividendsPage } from "./pages/DividendsPage";
 import { CouplingPage } from "./pages/CouplingPage";
 import { GpiqPage } from "./pages/GpiqPage";
 import { LogsPage } from "./pages/LogsPage";
@@ -23,6 +24,7 @@ const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "coupled", label: "Coupled", icon: icon("M8 4v6a4 4 0 0 0 8 0V4M12 14v6M8 20h8") },
   { route: "divrepo", label: "Div repo", icon: icon("M4 19h16M4 15l5-5 4 3 7-7M17 6h3v3") },
   { route: "rates", label: "Rates", icon: icon("M3 19h18M4 14c4-8 8-9 16-9M4 14h.01M20 5h.01") },
+  { route: "dividends", label: "Dividends", icon: icon("M3 6h12M3 12h7M3 18h14M18 6h3M13 12h8M20 18h1M16 4v4M11 10v4M18 16v4") },
   { route: "underlyings", label: "Underlyings", icon: icon("M3 5h18M3 12h18M3 19h18M8 5v14") },
   { route: "logs", label: "Logs", icon: icon("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") },
 ];
@@ -104,6 +106,8 @@ export function App() {
     coupled: () => <CoupledPage />,
     divrepo: () => (names!.length ? <DivRepoPage names={names!} /> : <div className="muted empty">No names registered yet.</div>),
     rates: () => <RatesPage />,
+    dividends: () => (snapped.length ? <DividendsPage names={snapped} />
+      : <div className="muted empty">No priced snapshots yet. Take one from the Underlyings tab.</div>),
     logs: () => <LogsPage />,
   };
 
