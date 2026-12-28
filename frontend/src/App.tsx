@@ -8,6 +8,7 @@ import { CouplingPage } from "./pages/CouplingPage";
 import { GpiqPage } from "./pages/GpiqPage";
 import { LogsPage } from "./pages/LogsPage";
 import { PlotsPage } from "./pages/PlotsPage";
+import { RatesPage } from "./pages/RatesPage";
 import { UnderlyingsPage } from "./pages/UnderlyingsPage";
 import type { NameOut, Route, SeriesSpec } from "./types";
 
@@ -21,6 +22,7 @@ const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "gpiq", label: "GPIQ", icon: icon("M3 20h18M5 17l4-6 4 3 6-9M5 9h4") },
   { route: "coupled", label: "Coupled", icon: icon("M8 4v6a4 4 0 0 0 8 0V4M12 14v6M8 20h8") },
   { route: "divrepo", label: "Div repo", icon: icon("M4 19h16M4 15l5-5 4 3 7-7M17 6h3v3") },
+  { route: "rates", label: "Rates", icon: icon("M3 19h18M4 14c4-8 8-9 16-9M4 14h.01M20 5h.01") },
   { route: "underlyings", label: "Underlyings", icon: icon("M3 5h18M3 12h18M3 19h18M8 5v14") },
   { route: "logs", label: "Logs", icon: icon("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") },
 ];
@@ -101,6 +103,7 @@ export function App() {
     gpiq: () => <GpiqPage />,
     coupled: () => <CoupledPage />,
     divrepo: () => (names!.length ? <DivRepoPage names={names!} /> : <div className="muted empty">No names registered yet.</div>),
+    rates: () => <RatesPage />,
     logs: () => <LogsPage />,
   };
 

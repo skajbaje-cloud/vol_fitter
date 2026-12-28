@@ -8,6 +8,7 @@ from vol_fitter.web.models import Job
 from vol_fitter.orchestration.models import FitRunResult
 from vol_fitter.web.schemas import ChainCheckOut, JobOut, NameLookupOut
 from vol_fitter.web.schemas_fits import FitSnapshotSummaryOut
+from vol_fitter.web.schemas_rates import RateRunOut
 
 
 def job_out(job: Job, registered: set[str] | None = None) -> JobOut:
@@ -30,6 +31,9 @@ def job_out(job: Job, registered: set[str] | None = None) -> JobOut:
     elif job.kind == "fit":
         out.fit = [_fit_summary(x) for x in r]
         out.duration_sec = sum(x.duration_sec for x in r)
+    elif job.kind == "rates":
+        out.rates = RateRunOut(**{k: getattr(r, k) for k in RateRunOut.model_fields})
+        out.duration_sec = r.duration_sec
     return out
 
 

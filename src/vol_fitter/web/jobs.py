@@ -3,7 +3,8 @@
 One worker thread, one job at a time: lseg.data keeps a single global session,
 so a look-up running beside a snapshot could close the session under it.
 Look-ups are quick and someone is waiting on them, so they jump the queue
-(but never interrupt the running job). History lives in memory; restarting
+(but never interrupt the running job). So do rate curves: an option snap waiting
+in the queue should find the curve taken just before it. History lives in memory; restarting
 the server clears it.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ logger = get_logger(__name__)
 JobRunner = Callable[[dict], Any]   # payload -> result
 
 _MAX_HISTORY = 200
-_PRIORITY = {"lookup": 0}           # everything else 1, first come first served
+_PRIORITY = {"lookup": 0, "rates": 0}   # everything else 1, first come first served
 _IDS = itertools.count(1)           # shared by every queue, so a job id is unique across them
 
 

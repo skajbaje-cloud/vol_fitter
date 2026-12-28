@@ -65,6 +65,9 @@ SCHEDULE_MAX_SLOTS = 5                 # snap times per name per day
 SCHEDULE_MIN_GAP_MIN = 10              # UI warns when a name's times are closer than this
 SCHEDULE_MISSED_LOOKBACK_DAYS = 3      # how far back missed firings are recorded after downtime
 
+# ---- rate curves ----
+DAILY_CURVE_TIME = "17:00"             # market time a daily curve is stamped at: only later option snaps can use it
+
 # ---- pricing hyperparameters ----
 # Strike-selection band for the forward (F) LAD regression stage, in
 # abs(log-moneyness) = |ln(K/F_guess)|. None = use every strike available.
