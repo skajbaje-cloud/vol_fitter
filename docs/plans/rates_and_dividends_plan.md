@@ -1,6 +1,6 @@
 # Rate curves, discounting spread and dividend schedules
 
-**Status, 28 Dec 2026: step 1, the Rates tab, is live. Steps 2 to 6 are built and tested on branch `claude/dividends-carry` in both projects, and not live yet.** Each step has a "Built" note saying where it differs from the plan. Steps 7 and 8 are later.
+**Status, 28 Dec 2026: step 1, the Rates tab, is live. Steps 2 to 6 are in main in both projects, and the live databases have their tables. They start with the next console restart.** Each step has a "Built" note saying where it differs from the plan. Step 7 is later. Step 8 waits until you ask for it: fits stay off the marked dividends and rates.
 
 The goal is a dividend schedule and a repo spread per name that you have looked at and accepted, on a rate curve snapped from LSEG. American options can then be priced as American.
 
