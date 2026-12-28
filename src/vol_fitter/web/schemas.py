@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 from vol_fitter.web.schemas_fits import FitSnapshotSummaryOut
+from vol_fitter.web.schemas_rates import RateRunOut
 from vol_fitter.web.schemas_names import ChainCheckOut, NameLookupOut, NameOut  # noqa: F401  (re-exported)
 
 
@@ -83,3 +84,4 @@ class JobOut(BaseModel):
     lookup: list[NameLookupOut] | None = None    # kind == "lookup"
     check: ChainCheckOut | None = None           # kind == "check"
     fit: list[FitSnapshotSummaryOut] | None = None   # kind == "fit": one entry per snapshot fitted
+    rates: RateRunOut | None = None              # kind == "rates"

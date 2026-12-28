@@ -377,3 +377,10 @@ input::placeholder { color: var(--text-muted); }
 /* Div repo tab */
 .div-repo-editor { display: grid; grid-template-columns: minmax(260px, 420px) 1fr; gap: 14px; padding: 12px; align-items: start; }
 .div-repo-side { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+
+/* Rates tab */
+.curve-msg { padding: 8px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+.curve-pick { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 10px 12px; font-size: 12.5px; }
+.curve-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: end; }
+.curve-settings .wide { grid-column: 1 / -1; }
+.curve-pick input[type="date"] { color-scheme: dark; padding: 5px 7px; font-size: 12px; }

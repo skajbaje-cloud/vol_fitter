@@ -39,3 +39,17 @@ class SnapshotRunResult:
     n_quotes: int
     n_maturities: int
     duration_sec: float
+
+
+@dataclass(frozen=True)
+class RateRunResult:
+    curve_id: int
+    name: str                            # e.g. "USD SOFR"
+    mode: str                            # snap | backfill
+    status: str                          # ok | stale | failed: only ok curves are used
+    duration_sec: float
+    n_stored: int = 0
+    n_already: int = 0                   # backfill: days that were stored before
+    reason: str | None = None            # why a snap isn't usable, or the days a backfill left out
+    snap_id: int | None = None
+    snap_ts: datetime | None = None

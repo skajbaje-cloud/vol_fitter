@@ -2,6 +2,7 @@ import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
   DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
+  RateCurve, RateCurveIn, RateSnap, RateSnapDetail,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -97,6 +98,14 @@ export const api = {
   /** A snapshot's implied forwards next to the div repo's (its latest snapshot if none is given). */
   divRepoForward: (name: string, snapshot?: string) =>
     request<DivRepoForward>(`api/div-repo/forward?${new URLSearchParams({ name, ...(snapshot ? { snapshot_ts: snapshot } : {}) })}`),
+  rateCurves: () => request<RateCurve[]>("api/rates/curves"),
+  addRateCurve: (c: RateCurveIn) => post<RateCurve>("api/rates/curves", c),
+  saveRateCurve: (id: number, c: RateCurveIn) => post<RateCurve>(`api/rates/curves/${id}`, c, "PUT"),
+  snapRateCurve: (id: number) => post<JobOut>(`api/rates/curves/${id}/snap`, {}),
+  backfillRateCurve: (id: number, start: string, end: string) => post<JobOut>(`api/rates/curves/${id}/backfill`, { start, end }),
+  /** Newest first, unusable ones included. */
+  rateSnaps: (id: number) => request<RateSnap[]>(`api/rates/curves/${id}/snaps?limit=500`),
+  rateSnap: (snapId: number) => request<RateSnapDetail>(`api/rates/snaps/${snapId}`),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
 };

@@ -2,7 +2,7 @@ export type XMode = "delta" | "z" | "strike" | "moneyness";
 /** How the lower Plots panel compares each series with the baseline. */
 export type Compare = "diff" | "ratio";
 export type SeriesType = "bidask" | "mid" | "fitted";
-export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo" | "underlyings" | "logs";
+export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo" | "rates" | "underlyings" | "logs";
 /** The forward quotes are put on: implied (put-call parity, as snapped) or built from the name's div repo. */
 export type ForwardSource = "implied" | "div_repo";
 
@@ -137,7 +137,7 @@ export interface SmileOut {
 
 export interface JobOut {
   id: number;
-  kind: "snapshot" | "lookup" | "check" | "fit";
+  kind: "snapshot" | "lookup" | "check" | "fit" | "rates";
   name: string;
   status: "queued" | "running" | "done" | "failed";
   submitted_at: string;
@@ -155,6 +155,38 @@ export interface JobOut {
   lookup: NameLookup[] | null;
   check: ChainCheck | null;
   fit: FitSnapshotSummary[] | null;
+  rates: RateRun | null;
+}
+
+// ---- rate curves ----
+/** Which LSEG curve a currency uses, and how to read it. */
+export interface RateCurveIn {
+  currency: string; label: string;
+  ric_pattern: string;                  // "{tenor}" is replaced by each tenor
+  tenors: string[];
+  quote_field: string; history_field: string;
+  compounding: "annual" | "continuous";
+  timezone: string; days: number; enabled: boolean; is_default: boolean;
+}
+export interface RateSnap {
+  snap_id: number; curve_id: number;
+  snap_ts: string;                      // same clock as option snapshots
+  market_ts: string;                    // the same moment in the curve's own time zone
+  value_date: string | null;
+  source: "live" | "daily"; origin: "manual" | "schedule" | "backfill";
+  status: "ok" | "stale" | "failed";    // only ok snaps are ever used
+  reason: string | null; n_points: number;
+}
+export interface CurvePoint { tenor: string; maturity: string; tenor_years: number; quote: number; zero_rate: number }
+export interface RateSnapDetail extends RateSnap { points: CurvePoint[] }
+export interface RateCurve extends RateCurveIn {
+  curve_id: number; name: string;
+  in_force: RateSnap | null;            // the newest usable snap
+  sessions_old: number | null;          // trading days since its value date
+}
+export interface RateRun {
+  curve_id: number; mode: "snap" | "backfill"; status: "ok" | "stale" | "failed"; reason: string | null;
+  n_stored: number; n_already: number; snap_id: number | null;
 }
 
 /** One line on the Plots chart: which smile, drawn how. */
