@@ -2,6 +2,7 @@ import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
   DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
+  CarryGuess, CarryRlhf, CarrySchedule, CarryVols, CarryVolsIn, DivFetch,
   BoxOut, RateCurve, RateCurveIn, RateScheduleRow, RateSnap, SpreadMark, SpreadPoint, RateSnapDetail,
 } from "./types";
 
@@ -111,6 +112,11 @@ export const api = {
   spreadMarks: (currency: string, house: string) => request<SpreadMark[]>(`api/rates/discount-spread/${currency}?clearing_house=${house}`),
   saveSpreadMark: (currency: string, m: { clearing_house: string; applies_from: string; points: SpreadPoint[] }) =>
     post<SpreadMark[]>(`api/rates/discount-spread/${currency}`, m),
+  carrySchedule: (name: string, snapshot: string) => request<CarrySchedule>(`api/carry/${enc(name)}/schedule?${new URLSearchParams({ snapshot_ts: snapshot })}`),
+  carryGuess: (name: string, snapshot_ts: string) => post<CarryGuess>("api/carry/first-guess", { name, snapshot_ts }),
+  carryRlhf: (name: string) => request<CarryRlhf>(`api/carry/${enc(name)}/rlhf`),
+  carryVols: (body: CarryVolsIn) => post<CarryVols>("api/carry/vols", body),
+  fetchDividends: (names: string[]) => post<DivFetch[]>("api/carry/dividends/fetch", { names }),
   /** Newest first, unusable ones included. */
   rateSnaps: (id: number) => request<RateSnap[]>(`api/rates/curves/${id}/snaps?limit=500`),
   rateSnap: (snapId: number) => request<RateSnapDetail>(`api/rates/snaps/${snapId}`),

@@ -1,0 +1,68 @@
+import { bpText, crossesExpiry, fmtAmount, fmtDate, weekday, type DivRow } from "../lib/carry";
+import { NumInput } from "./NumInput";
+import { TickSlider } from "./TickSlider";
+
+const REACH = 25;                 // trading days a date slider goes either way
+const LOCK = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>;
+const OPEN = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2" /></svg>;
+
+interface Props {
+  rows: DivRow[]; tradingDays: string[]; expiries: string[];
+  repo: number; start: number; guessRepo: number | null; guessRepoError: number | null;
+  rlhfReason: string | null;      // why curve 3 has nothing to show
+  onRow: (key: string, patch: Partial<DivRow>) => void; onRemove: (key: string) => void; onAdd: () => void; onRepo: (repo: number) => void;
+}
+
+/** Each dividend under the three curves, with yours on sliders; repo is the last row. */
+export function DividendTable({ rows, tradingDays, expiries, repo, start, guessRepo, guessRepoError, rlhfReason, onRow, onRemove, onAdd, onRepo }: Props) {
+  const last = tradingDays.length - 1;
+  const indexOf = (day: string) => { const i = tradingDays.findIndex((d) => d >= day); return i < 0 ? last : i; };
+  const ends = expiries.map((e) => ({ e, at: (tradingDays[indexOf(e)] === e ? indexOf(e) : indexOf(e) - 1) + 0.5 }));     // a dividend past this mark goes ex after e
+  const off = rlhfReason ? { className: "off", title: rlhfReason } : {};
+
+  return (
+    <div className="table-scroll">
+      <table className="data-table div-table">
+        <thead><tr><th>Ex-date</th><th>1 LSEG</th><th>2 Forwards</th><th {...off}>3 RLHF{rlhfReason && <small><br />not ready</small>}</th><th>Your amount</th><th>Your date</th><th aria-label="Lock" /></tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            const base = Math.max(r.lseg ?? 0, r.forwards ?? 0, r.lsegDate ? 0 : r.amount, 0.005), max = Math.max(2 * base, r.amount);
+            const home = indexOf(r.lsegDate ?? r.date), i = indexOf(r.date), lo = Math.max(0, Math.min(home - REACH, i)), hi = Math.min(last, Math.max(home + REACH, i));
+            const what = r.lsegDate ? `dividend of ${fmtDate(r.lsegDate)}` : "added dividend", moved = r.lsegDate != null && r.date !== r.lsegDate;
+            return (
+              <tr key={r.key} className={r.locked ? "locked" : ""}>
+                <td title={r.basis}>{r.lsegDate ? <>{fmtDate(r.lsegDate)}<div className="sub">{r.kind === "announced" ? "announced" : r.basis.replace(/^date /, "").replace(/, (latest amount|amount paid).*/, "")}</div></> : <span className="muted">added by you</span>}</td>
+                <td>{fmtAmount(r.lseg)}</td><td>{fmtAmount(r.forwards)}</td><td {...off}>{fmtAmount(r.rlhf)}</td>
+                <td><div className="slide">
+                  <NumInput label={`Amount, ${what}`} value={r.amount} digits={4} min={0} disabled={r.locked} onChange={(amount) => onRow(r.key, { amount })} />
+                  <TickSlider label={`Amount, ${what}`} value={r.amount} min={0} max={max} step={max < 5 ? 0.001 : 0.01} disabled={r.locked}
+                    ticks={[...(r.lseg != null ? [{ at: r.lseg, label: "LSEG" }] : []), ...(r.forwards != null ? [{ at: r.forwards, label: "Forwards", strong: true }] : [])]}
+                    onChange={(amount) => onRow(r.key, { amount })} />
+                </div></td>
+                <td><div className="slide">
+                  <span className={`date${moved ? " moved" : ""}`}>{weekday(r.date)} {fmtDate(r.date)}</span>
+                  <TickSlider label={`Date, ${what}`} text={fmtDate(r.date)} value={i} min={lo} max={hi} step={1} disabled={r.locked}
+                    ticks={ends.map(({ e, at }) => ({ at, label: `expiry ${fmtDate(e)}`, strong: true }))} onChange={(j) => onRow(r.key, { date: tradingDays[j] })} />
+                </div>
+                  {moved && !crossesExpiry(r.lsegDate!, r.date, expiries) && <div className="sub">No expiry in between, so vols barely move</div>}</td>
+                <td>{r.kind === "manual" ? <button type="button" className="icon-btn" aria-label="Remove this dividend" title="Remove" onClick={() => onRemove(r.key)}>×</button>
+                  : <button type="button" className="icon-btn lock" aria-pressed={r.locked} aria-label={`${r.locked ? "Unlock" : "Lock"} the ${what}`} title={r.locked ? "Locked" : "Lock"}
+                    onClick={() => onRow(r.key, { locked: !r.locked })}>{r.locked ? LOCK : OPEN}</button>}</td>
+              </tr>
+            );
+          })}
+          <tr className="repo-row">
+            <td>Repo<div className="sub">over the curve</div></td>
+            <td>{bpText(start)}</td><td>{guessRepo == null ? "—" : <>{bpText(guessRepo)}{guessRepoError != null && <span className="muted"> ± {(1e4 * guessRepoError).toFixed(0)}</span>}</>}</td><td {...off}>—</td>
+            <td colSpan={2}><div className="slide">
+              <NumInput label="Repo in bp" value={1e4 * repo} digits={0} min={-10000} max={10000} onChange={(v) => onRepo(v / 1e4)} /><span className="muted">bp</span>
+              <TickSlider label="Repo in bp" value={Math.round(1e4 * repo)} min={Math.min(-200, Math.floor(1e4 * repo))} max={Math.max(200, Math.ceil(1e4 * repo))} step={1}
+                ticks={[{ at: 0, label: "0: general collateral" }, { at: 1e4 * start, label: "Discounting spread", strong: true }]} onChange={(v) => onRepo(v / 1e4)} />
+            </div><div className="sub">Marks: 0, where stock borrows at the curve, and the discounting spread it starts from. Specials sit below 0.</div></td><td />
+          </tr>
+        </tbody>
+      </table>
+      <div className="div-foot"><button type="button" className="btn-secondary btn-xs" onClick={onAdd}>Add a dividend</button></div>
+    </div>
+  );
+}

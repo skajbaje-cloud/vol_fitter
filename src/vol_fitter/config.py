@@ -73,6 +73,10 @@ BOX_MIN_TAU = 0.08                    # years; nearer expiries turn a tick of pr
 BOX_SUGGEST_MIN_TAU = 0.7             # the suggested spread is the middle of expiries this long or longer
 RATE_SNAP_TIMES = ("10:15", "15:15")   # a new curve's schedule, in its own time zone
 
+# ---- carry service (carry_rlhf): dividends, repo and American vols for the Dividends tab ----
+CARRY_SERVICE_URL = os.environ.get("CARRY_SERVICE_URL", "http://127.0.0.1:8010")
+CARRY_TIMEOUT_S, CARRY_LSEG_TIMEOUT_S = 10.0, 60.0
+
 # ---- pricing hyperparameters ----
 # Strike-selection band for the forward (F) LAD regression stage, in
 # abs(log-moneyness) = |ln(K/F_guess)|. None = use every strike available.
