@@ -3,7 +3,8 @@
 Every tick it claims each due firing by inserting a schedule_runs row (unique on
 name + instant, so a firing can never be queued twice, even across restarts),
 then submits a snapshot job. Firings the server slept through by more than the
-grace window are recorded as missed rather than run late.
+grace window are recorded as missed rather than run late. Rate curves go first
+(rate_firing.py), so names due at the same time find a fresh curve.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from typing import Callable
 from vol_fitter import config
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.scheduling.clock import firings_between
+from vol_fitter.scheduling.rate_firing import RateFirer
 
 logger = get_logger(__name__)
 
@@ -50,6 +52,7 @@ class Scheduler:
         self.tick_sec = tick_sec
         self.grace = timedelta(minutes=grace_min)
         self.lookback = timedelta(days=lookback_days)
+        self.rates = RateFirer(job_queue, self.grace)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -80,7 +83,7 @@ class Scheduler:
         repo = self.repo_factory()
         now = self.now()
         since = max(last_tick(repo) or now, now - self.lookback)
-        n = 0
+        n = self.rates.record_missed(repo, since, now - self.grace)
         for entry in repo.list_schedules():
             if not (entry.enabled and entry.active):
                 continue
@@ -89,16 +92,18 @@ class Scheduler:
                                          reason="server was not running at the scheduled time")
                 n += run_id is not None
         if n:
-            logger.warning("recorded %d missed scheduled snapshots", n)
+            logger.warning("recorded %d missed scheduled snaps", n)
         return n
 
     def tick(self) -> int:
-        """Fire every due firing once; returns how many snapshot jobs were queued."""
+        """Fire every due firing once; returns how many jobs were queued."""
         repo = self.repo_factory()
         now = self.now()
+        self.rates.reconcile(repo, now)
         self._reconcile(repo)
         queued = 0
         if not is_paused(repo):
+            queued += self.rates.fire_due(repo, now)
             for entry in repo.list_schedules():
                 if entry.enabled and entry.active:
                     for f in firings_between(entry, now - self.grace, now):

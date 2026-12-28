@@ -67,6 +67,7 @@ SCHEDULE_MISSED_LOOKBACK_DAYS = 3      # how far back missed firings are recorde
 
 # ---- rate curves ----
 DAILY_CURVE_TIME = "17:00"             # market time a daily curve is stamped at: only later option snaps can use it
+RATE_SNAP_TIMES = ("10:15", "15:15")   # a new curve's schedule, in its own time zone
 
 # ---- pricing hyperparameters ----
 # Strike-selection band for the forward (F) LAD regression stage, in

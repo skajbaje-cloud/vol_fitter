@@ -384,3 +384,7 @@ input::placeholder { color: var(--text-muted); }
 .curve-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: end; }
 .curve-settings .wide { grid-column: 1 / -1; }
 .curve-pick input[type="date"] { color-scheme: dark; padding: 5px 7px; font-size: 12px; }
+.rate-sched { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.rate-sched-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 28px; }
+.rate-sched-name { color: var(--text); font-weight: 500; text-decoration: none; }
+.rate-sched-name:hover { color: var(--accent-text); }

@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
 
+from vol_fitter.web.schemas_schedule import Day, ScheduleRunOut, ScheduleTimes
+
 _FIELD = r"^[A-Za-z][A-Za-z0-9_.]{0,31}$"
 
 
@@ -102,3 +104,19 @@ class RateRunOut(BaseModel):
     n_stored: int
     n_already: int
     snap_id: int | None
+
+
+class RateScheduleIn(ScheduleTimes):
+    pass
+
+
+class RateScheduleRowOut(BaseModel):
+    curve_id: int
+    name: str
+    timezone: str
+    enabled: bool
+    days: list[Day]
+    times: list[str]                 # "HH:MM", sorted, local to `timezone`
+    next_fire_utc: datetime | None
+    next_fire_label: str | None
+    last_run: ScheduleRunOut | None

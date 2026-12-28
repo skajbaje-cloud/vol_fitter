@@ -42,8 +42,7 @@ class ScheduleOut(BaseModel):
     names: list[ScheduleRowOut]
 
 
-class ScheduleItemIn(BaseModel):
-    name: str
+class ScheduleTimes(BaseModel):
     times: list[str] = Field(default_factory=list, max_length=config.SCHEDULE_MAX_SLOTS)
     days: list[Day] = Field(default_factory=lambda: ["Mon", "Tue", "Wed", "Thu", "Fri"])
     enabled: bool = True
@@ -57,6 +56,10 @@ class ScheduleItemIn(BaseModel):
         if len(set(v)) != len(v):
             raise ValueError("the same time appears twice")
         return sorted(v)
+
+
+class ScheduleItemIn(ScheduleTimes):
+    name: str
 
 
 class ScheduleSaveIn(BaseModel):

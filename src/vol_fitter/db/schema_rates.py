@@ -1,7 +1,7 @@
-"""Rate curve tables (same metadata as schema.py): which LSEG curve each currency uses, and its snaps."""
+"""Rate curve tables (same metadata as schema.py): which LSEG curve each currency uses, its snaps and its schedule."""
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, ForeignKey, Integer, SmallInteger, String, Table, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, ForeignKey, Integer, SmallInteger, String, Table, Time, UniqueConstraint
 
 from vol_fitter.db.schema import DOUBLE, metadata
 
@@ -49,4 +49,29 @@ rate_curve_points = Table(
     Column("quote", DOUBLE, nullable=False),                  # as LSEG gives it, %
     Column("zero_rate", DOUBLE, nullable=False),              # continuously compounded, decimal
     UniqueConstraint("snap_id", "tenor", name="uq_rate_curve_points_snap_tenor"),
+)
+
+rate_curve_slots = Table(
+    "rate_curve_slots",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("curve_id", Integer, ForeignKey("rate_curves.curve_id"), nullable=False),
+    Column("local_time", Time, nullable=False),               # wall-clock time in rate_curves.timezone
+    UniqueConstraint("curve_id", "local_time", name="uq_rate_curve_slots_curve_time"),
+)
+
+# As schedule_runs, for curves.
+rate_curve_runs = Table(
+    "rate_curve_runs",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("curve_id", Integer, ForeignKey("rate_curves.curve_id"), nullable=False),
+    Column("scheduled_for_utc", DateTime, nullable=False),
+    Column("local_label", String(32)),
+    Column("status", String(16), nullable=False),             # queued | skipped_busy | missed | done | failed
+    Column("job_id", Integer),
+    Column("reason", String(255)),
+    Column("created_ts", DateTime),
+    # The guard against double-firing: a firing is claimed by inserting this row.
+    UniqueConstraint("curve_id", "scheduled_for_utc", name="uq_rate_curve_runs_curve_time"),
 )

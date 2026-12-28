@@ -1,11 +1,12 @@
 """Rate curve settings and snaps, mixed into VolFitterRepository. A stored snap is never changed."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time
 
 from sqlalchemy import func, insert, select, update
 
-from vol_fitter.db.schema_rates import rate_curve_points, rate_curve_snaps, rate_curves
+from vol_fitter import config
+from vol_fitter.db.schema_rates import rate_curve_points, rate_curve_slots, rate_curve_snaps, rate_curves
 from vol_fitter.rates.models import CurveDef, CurvePoint, CurveSnap
 
 _POINT_COLS = ("tenor", "maturity", "tenor_years", "quote", "zero_rate")
@@ -32,10 +33,11 @@ class RateQueriesMixin:
         return _curve(row) if row else None
 
     def save_rate_curve(self, curve: CurveDef) -> int:
-        """Add the curve (no curve_id) or change its settings. A currency keeps exactly one default."""
+        """Add the curve (no curve_id), with the usual snap times, or change its settings. A currency keeps
+        exactly one default. An existing curve's days and on/off belong to its schedule and are left alone."""
         c = rate_curves.c
         values = {k: getattr(curve, k) for k in ("currency", "label", "ric_pattern", "quote_field", "history_field",
-                                                 "compounding", "timezone", "days", "enabled")}
+                                                 "compounding", "timezone")}
         values["tenors"] = ",".join(curve.tenors)
         with self.engine.begin() as conn:
             others = conn.execute(select(c.curve_id).where(
@@ -43,7 +45,10 @@ class RateQueriesMixin:
             values["is_default"] = curve.is_default or others is None
             if curve.curve_id is None:
                 curve_id = conn.execute(insert(rate_curves).values(
-                    **values, created_ts=datetime.now().replace(microsecond=0))).inserted_primary_key[0]
+                    **values, days=curve.days, enabled=curve.enabled,
+                    created_ts=datetime.now().replace(microsecond=0))).inserted_primary_key[0]
+                conn.execute(insert(rate_curve_slots), [{"curve_id": curve_id, "local_time": time.fromisoformat(t)}
+                                                        for t in config.RATE_SNAP_TIMES])
             else:
                 curve_id = curve.curve_id
                 conn.execute(update(rate_curves).where(c.curve_id == curve_id).values(**values))

@@ -184,6 +184,12 @@ export interface RateCurve extends RateCurveIn {
   in_force: RateSnap | null;            // the newest usable snap
   sessions_old: number | null;          // trading days since its value date
 }
+export interface RateScheduleRow {
+  curve_id: number; name: string; timezone: string; enabled: boolean; days: Day[];
+  times: string[];                      // "HH:MM" local to `timezone`
+  next_fire_utc: string | null; next_fire_label: string | null;
+  last_run: ScheduleRun | null;
+}
 export interface RateRun {
   curve_id: number; mode: "snap" | "backfill"; status: "ok" | "stale" | "failed"; reason: string | null;
   n_stored: number; n_already: number; snap_id: number | null;
