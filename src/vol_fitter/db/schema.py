@@ -44,6 +44,7 @@ names = Table(
                                              # strategy script (strategies/<name>.py), not fitted to quotes
     Column("currency", String(3)),           # ISO code; picks the discount curve a div repo forward uses
     Column("forward_source", String(16)),    # what fits use: NULL / "implied" (put-call parity) | "div_repo"
+    Column("exercise_style", String(1)),     # "A" | "E", from LSEG at the first snap; NULL = not known yet. Fits don't use it
     Column("created_ts", DateTime),
     Column("deleted_ts", DateTime),          # soft delete: hidden everywhere, data kept; re-registering revives it
 )

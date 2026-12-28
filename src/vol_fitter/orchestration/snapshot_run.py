@@ -12,6 +12,7 @@ from vol_fitter.logging_setup import get_logger
 from vol_fitter.orchestration.models import SnapshotRunResult
 from vol_fitter.pricing.black76_pricer import Black76Pricer
 from vol_fitter.pricing.forward_fitter import ForwardFitter
+from vol_fitter.snapshot.exercise_style import lookup_exercise_style
 from vol_fitter.snapshot.lseg_client import LsegClient
 from vol_fitter.snapshot.snapshot_service import SnapshotService
 from vol_fitter.snapshot.universe_cache import UniverseCache
@@ -52,6 +53,8 @@ def run_snapshot(repo: VolFitterRepository, underlying: str, chain_ric: str | No
         universe_cache = UniverseCache(client, chain_ric, name=underlying, timezone=timezone)
         quotes, meta = SnapshotService(client, universe_cache, underlying, expiry_filter=expiry_filter,
                                        timezone=timezone).snap()
+        known = existing is not None and existing.exercise_style is not None
+        style = None if known or quotes.empty else lookup_exercise_style(client, quotes["instrument"].iloc[0])
 
     forwards = ForwardFitter().fit_all(quotes)
     priced = Black76Pricer().price_quotes(quotes, forwards)
@@ -76,6 +79,8 @@ def run_snapshot(repo: VolFitterRepository, underlying: str, chain_ric: str | No
     ))
     n_quotes = repo.insert_quotes(priced.reindex(columns=_RAW_QUOTE_COLS))
     n_maturities = repo.upsert_maturity_params(forwards_df.reindex(columns=_MATURITY_COLS))
+    if style:
+        repo.set_exercise_style(name_id, style)
     logger.info("persisted %d quotes and %d maturity rows for %s @ %s",
                 n_quotes, n_maturities, underlying, meta.snapshot_ts)
 
