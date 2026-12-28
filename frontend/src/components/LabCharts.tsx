@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { type LabAxis, type LabPoint, type ZParams, volAtZ, xOf, zOf } from "../lib/zquad";
 import { Plot, axis } from "./Plot";
 
-// Colours mirror the CSS tokens: accent = inside, critical = outside.
+// Colours mirror the CSS tokens: accent = inside, critical = outside, muted = no model to judge against.
 const INSIDE = "#3987e5", OUTSIDE = "#e66767", CURVE = "#f0efec", MUTED = "#898781";
 const BAND = "rgba(57, 135, 229, 0.16)";
 
@@ -17,27 +17,29 @@ function frame(ax: LabAxis) {
   };
 }
 
-interface Props { points: LabPoint[]; p: ZParams; ax: LabAxis; w: number }
+/** p null = not fitted: quotes only, no model curve and no residuals. */
+interface Props { points: LabPoint[]; p: ZParams | null; ax: LabAxis; w: number }
 
 export function LabCharts({ points, p, ax, w }: Props) {
   const f = useMemo(() => frame(ax), [ax]);
   const gx = useMemo(() => GRID_DELTAS.map((d) => xOf(ax, d)), [ax]);
 
   const smile = useMemo(() => {
-    const curve = GRID_DELTAS.map((d) => volAtZ(p, zOf(d), w));
-    const marks = (side: "bid" | "ask", ok: boolean) => {
+    const marks = (side: "bid" | "ask", ok: boolean | null) => {
       const pts = points.filter((q) => q.inside === ok && q[side] != null);
-      const col = ok ? INSIDE : OUTSIDE;
+      const col = ok == null ? MUTED : ok ? INSIDE : OUTSIDE;
       return {
         x: pts.map((q) => q.x), y: pts.map((q) => q[side]), type: "scatter", mode: "markers",
-        text: pts.map((q) => `${q.isCall ? "C" : "P"} ${q.strike.toLocaleString()}<br>bid ${pct(q.bid)} · ask ${pct(q.ask)}<br>model ${pct(q.model)}`),
+        text: pts.map((q) => `${q.isCall ? "C" : "P"} ${q.strike.toLocaleString()}<br>bid ${pct(q.bid)} · ask ${pct(q.ask)}${q.model == null ? "" : `<br>model ${pct(q.model)}`}`),
         hovertemplate: "%{text}<extra></extra>",
         marker: { symbol: side === "bid" ? "triangle-down" : "triangle-up", size: 7, color: side === "bid" ? col : "rgba(0,0,0,0)", line: { color: col, width: 1.2 } },
       };
     };
+    if (!p) return [marks("bid", null), marks("ask", null)];
+    const curve = GRID_DELTAS.map((d) => volAtZ(p, zOf(d), w));
     return [marks("bid", true), marks("ask", true), marks("bid", false), marks("ask", false),
       { x: gx, y: curve, type: "scatter", mode: "lines", hoverinfo: "skip", line: { color: CURVE, width: 2.2 } }];
-  }, [points, p, gx]);
+  }, [points, p, w, gx]);
 
   const resid = useMemo(() => {
     const two = points.filter((q) => q.resid != null).sort((a, b) => a.x - b.x);
@@ -63,12 +65,20 @@ export function LabCharts({ points, p, ax, w }: Props) {
       <div className="panel-head">Implied vol vs bid / ask</div>
       <div className="chart-box"><Plot data={smile} layout={layouts.smile} height={440} /></div>
       <div className="lab-legend">
-        <span><i style={{ background: INSIDE }} />inside (▽ bid, △ ask)</span>
-        <span><i style={{ background: OUTSIDE }} />outside</span>
-        <span><i style={{ background: CURVE }} />model</span>
+        {p ? (
+          <>
+            <span><i style={{ background: INSIDE }} />inside (▽ bid, △ ask)</span>
+            <span><i style={{ background: OUTSIDE }} />outside</span>
+            <span><i style={{ background: CURVE }} />model</span>
+          </>
+        ) : <span><i style={{ background: MUTED }} />quotes (▽ bid, △ ask)</span>}
       </div>
-      <div className="panel-head">Model − mid, vol points (two-sided quotes; band = ± half-spread, floored like the fitter)</div>
-      <div className="chart-box"><Plot data={resid} layout={layouts.resid} height={200} /></div>
+      {p && (
+        <>
+          <div className="panel-head">Model − mid, vol points (two-sided quotes; band = ± half-spread, floored like the fitter)</div>
+          <div className="chart-box"><Plot data={resid} layout={layouts.resid} height={200} /></div>
+        </>
+      )}
     </>
   );
 }
