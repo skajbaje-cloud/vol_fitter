@@ -48,6 +48,9 @@ class Queue:
     def get(self, job_id):
         return self.jobs.get(job_id)
 
+    def curve_job(self):
+        return next(j for j in self.jobs.values() if j.name == "XTS TEST")      # other tests' curves fire too
+
     def order(self):
         return [(j.kind, j.name) for j in self.jobs.values() if j.name in ("XTS TEST", "RSC.A")]
 
@@ -83,7 +86,7 @@ def test_curve_goes_before_names_due_at_the_same_minute_and_fires_once(repo, cur
     s.tick()
     _at(repo, q, 2032, 3, 2, 15, 20).tick()                       # a restart inside the grace window
     assert q.order() == [("rates", "XTS TEST"), ("snapshot", "RSC.A")]
-    job = q.jobs[1]
+    job = q.curve_job()
     assert job.payload == {"curve_id": curve_id, "mode": "snap", "origin": "schedule", "job_origin": "schedule"}
     run = _runs(repo)[datetime(2032, 3, 2, 15, 15)]
     assert run.status == "queued" and run.local_label == "10:15 EST"
@@ -96,7 +99,8 @@ def test_unusable_curve_counts_as_a_failed_run(repo, curve_id):
     q = Queue()
     s = _at(repo, q, 2032, 3, 2, 20, 15, 5)                       # 15:15
     s.tick()
-    q.jobs[1].status, q.jobs[1].result = "done", SimpleNamespace(status="stale", reason="old values")
+    job = q.curve_job()
+    job.status, job.result = "done", SimpleNamespace(status="stale", reason="old values")
     s.tick()
     run = _runs(repo)[datetime(2032, 3, 2, 20, 15)]
     assert run.status == "failed" and run.reason == "stale: old values"

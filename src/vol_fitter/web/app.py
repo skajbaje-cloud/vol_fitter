@@ -21,8 +21,8 @@ from vol_fitter.orchestration.rate_run import run_rate_job
 from vol_fitter.orchestration.snapshot_run import run_snapshot
 from vol_fitter.scheduling.scheduler import Scheduler
 from vol_fitter.web import (
-    routes_coupled, routes_div_repo, routes_dynamics, routes_fits, routes_jobs, routes_names, routes_rate_schedule,
-    routes_rates, routes_reports, routes_schedule, routes_smile, routes_spline,
+    routes_coupled, routes_discount, routes_div_repo, routes_dynamics, routes_fits, routes_jobs, routes_names,
+    routes_rate_schedule, routes_rates, routes_reports, routes_schedule, routes_smile, routes_spline,
 )
 from vol_fitter.web.deps import get_repo
 from vol_fitter.web.jobs import JobQueue, JobRunner
@@ -78,6 +78,7 @@ def create_app(runners: dict[str, JobRunner] | None = None, frontend_dist: Path 
     app.include_router(routes_div_repo.router)
     app.include_router(routes_rates.router)
     app.include_router(routes_rate_schedule.router)
+    app.include_router(routes_discount.router)
 
     dist = frontend_dist or config.FRONTEND_DIST
     if dist.is_dir():

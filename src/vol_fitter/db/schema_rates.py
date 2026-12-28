@@ -75,3 +75,25 @@ rate_curve_runs = Table(
     # The guard against double-firing: a firing is claimed by inserting this row.
     UniqueConstraint("curve_id", "scheduled_for_utc", name="uq_rate_curve_runs_curve_time"),
 )
+
+# The user's discounting spread over the curve. Rows are only ever added: the newest applies_from at or before a snap is in force.
+discount_spread_marks = Table(
+    "discount_spread_marks",
+    metadata,
+    Column("mark_id", Integer, primary_key=True, autoincrement=True),
+    Column("currency", String(3), nullable=False),
+    Column("clearing_house", String(8), nullable=False),
+    Column("applies_from", DateTime, nullable=False),         # same clock as snapshots.snapshot_ts
+    Column("entered_ts", DateTime, nullable=False),
+    Column("note", String(255)),
+)
+
+discount_spread_points = Table(
+    "discount_spread_points",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("mark_id", Integer, ForeignKey("discount_spread_marks.mark_id"), nullable=False),
+    Column("tenor_years", DOUBLE, nullable=False),            # one point = flat
+    Column("spread", DOUBLE, nullable=False),                 # over the curve, continuously compounded, decimal
+    UniqueConstraint("mark_id", "tenor_years", name="uq_discount_spread_points_mark_tenor"),
+)

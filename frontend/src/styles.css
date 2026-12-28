@@ -388,3 +388,9 @@ input::placeholder { color: var(--text-muted); }
 .rate-sched-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 28px; }
 .rate-sched-name { color: var(--text); font-weight: 500; text-decoration: none; }
 .rate-sched-name:hover { color: var(--accent-text); }
+.spread-edit { display: flex; align-items: flex-end; gap: 10px 14px; flex-wrap: wrap; padding: 10px 12px; font-size: 12.5px; }
+.spread-edit input[type="date"] { color-scheme: dark; padding: 5px 7px; font-size: 12px; }
+.spread-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.spread-row input { width: 58px; text-align: right; }
+.spread-past { padding: 0 12px 10px; font-size: 12.5px; }
+.spread-past ul { margin: 6px 0 0; padding-left: 18px; }

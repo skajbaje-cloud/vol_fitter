@@ -184,6 +184,20 @@ export interface RateCurve extends RateCurveIn {
   in_force: RateSnap | null;            // the newest usable snap
   sessions_old: number | null;          // trading days since its value date
 }
+export interface BoxPoint { expiry: string; tau: number; n_strikes: number; discount_factor: number; forward: number; spread: number }
+/** What one option snap's call/put pairs imply for discounting, over the curve in force then. */
+export interface BoxOut {
+  name: string; currency: string; snapshot_ts: string; market_ts: string;
+  curve_snap_id: number; curve_market_ts: string; curve_source: "live" | "daily";
+  suggested: number | null;             // middle of the longer expiries; never applied by itself
+  points: BoxPoint[];
+}
+export interface SpreadPoint { tenor_years: number; spread: number }        // decimal; 0.0043 = 43bp
+export interface SpreadMark {
+  mark_id: number; currency: string; clearing_house: string;
+  applies_from: string; entered_ts: string;                                 // the curve's time zone
+  note: string | null; points: SpreadPoint[]; in_force: boolean;
+}
 export interface RateScheduleRow {
   curve_id: number; name: string; timezone: string; enabled: boolean; days: Day[];
   times: string[];                      // "HH:MM" local to `timezone`

@@ -2,7 +2,7 @@ import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
   DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
-  RateCurve, RateCurveIn, RateScheduleRow, RateSnap, RateSnapDetail,
+  BoxOut, RateCurve, RateCurveIn, RateScheduleRow, RateSnap, SpreadMark, SpreadPoint, RateSnapDetail,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -105,6 +105,12 @@ export const api = {
   backfillRateCurve: (id: number, start: string, end: string) => post<JobOut>(`api/rates/curves/${id}/backfill`, { start, end }),
   rateSchedule: () => request<RateScheduleRow[]>("api/rates/schedule"),
   saveRateSchedule: (curveId: number, s: Omit<ScheduleItemIn, "name">) => post<RateScheduleRow[]>(`api/rates/schedule/${curveId}`, s, "PUT"),
+  /** Names with European options, whose call/put pairs show the discounting spread. */
+  boxNames: () => request<string[]>("api/rates/box/names"),
+  box: (name: string, snapshot: string) => request<BoxOut>(`api/rates/box?${new URLSearchParams({ name, snapshot_ts: snapshot })}`),
+  spreadMarks: (currency: string, house: string) => request<SpreadMark[]>(`api/rates/discount-spread/${currency}?clearing_house=${house}`),
+  saveSpreadMark: (currency: string, m: { clearing_house: string; applies_from: string; points: SpreadPoint[] }) =>
+    post<SpreadMark[]>(`api/rates/discount-spread/${currency}`, m),
   /** Newest first, unusable ones included. */
   rateSnaps: (id: number) => request<RateSnap[]>(`api/rates/curves/${id}/snaps?limit=500`),
   rateSnap: (snapId: number) => request<RateSnapDetail>(`api/rates/snaps/${snapId}`),

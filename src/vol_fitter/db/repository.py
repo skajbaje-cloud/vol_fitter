@@ -5,7 +5,8 @@ how to move rows (dataclasses for single-row tables, DataFrames for bulk
 tables) in and out of the tables defined in schema.py. Names live in
 name_queries.py, smile-fit queries in fit_queries.py, the snapshot schedule in
 schedule_queries.py, smile dynamics in dynamics_queries.py and rate curves in
-rate_queries.py and rate_schedule_queries.py (all mixed in).
+rate_queries.py and rate_schedule_queries.py, discounting spreads in
+discount_queries.py (all mixed in).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from vol_fitter.db.div_repo_queries import DivRepoQueriesMixin
 from vol_fitter.db.dynamics_queries import DynamicsQueriesMixin
 from vol_fitter.db.fit_queries import FitQueriesMixin
 from vol_fitter.db.name_queries import NameQueriesMixin
+from vol_fitter.db.discount_queries import DiscountQueriesMixin
 from vol_fitter.db.rate_queries import RateQueriesMixin
 from vol_fitter.db.rate_schedule_queries import RateScheduleQueriesMixin
 from vol_fitter.db.schedule_queries import ScheduleQueriesMixin
@@ -32,7 +34,7 @@ logger = get_logger(__name__)
 
 
 class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixin, DynamicsQueriesMixin,
-                          DivRepoQueriesMixin, RateQueriesMixin, RateScheduleQueriesMixin):
+                          DivRepoQueriesMixin, RateQueriesMixin, RateScheduleQueriesMixin, DiscountQueriesMixin):
     def __init__(self, engine: Engine):
         self.engine = engine
 
