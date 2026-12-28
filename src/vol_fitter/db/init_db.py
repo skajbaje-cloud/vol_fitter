@@ -10,7 +10,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.schema import CreateColumn
 
 from vol_fitter import config
-from vol_fitter.db import schema_rates  # noqa: F401  (registers its tables on metadata)
+from vol_fitter.db import schema_carry, schema_rates  # noqa: F401  (register their tables on metadata)
 from vol_fitter.db.engine import build_engine, build_server_engine
 from vol_fitter.db.schema import metadata, names
 from vol_fitter.logging_setup import get_logger

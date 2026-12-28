@@ -53,6 +53,12 @@ def vols(body: bytes = Depends(body_of), carry: CarryService = Depends(get_carry
     return _json(lambda: carry.post("vols", body))
 
 
+@router.post("/level")
+def level(body: bytes = Depends(body_of), carry: CarryService = Depends(get_carry)) -> Response:
+    """The starting stock level for dividends and repo already set, on this snap."""
+    return _json(lambda: carry.post("level", body))
+
+
 @router.post("/dividends/fetch")
 def fetch_dividends(body: bytes = Depends(body_of), carry: CarryService = Depends(get_carry),
                     queue: JobQueue = Depends(get_job_queue)) -> Response:

@@ -243,6 +243,19 @@ export interface CarryVols {
   expiry: string; scope: "near" | "full"; strike: number[]; call_bid: Vols; call_ask: Vols; put_bid: Vols; put_ask: Vols;
   forwards: { expiry: string; model: number; forward: number | null; error: number | null }[];
 }
+/** Dividends and repo contributed earlier; never changed once saved. */
+export interface MarkedDiv { ex_date: string; amount: number; kind: DivKind; lseg_ex_date: string | null; lseg_amount: number | null; edited: boolean }
+export type StartedFrom = "lseg" | "forwards" | "rlhf" | "mark";
+export interface CarryMark {
+  mark_id: number; snapshot_ts: string; market_ts: string; curve_snap_id: number; discount_mark_id: number;
+  level: number; repo: number; started_from: StartedFrom;
+  dividends: MarkedDiv[]; note: string | null; entered_ts: string;
+  in_force: boolean;              // for the snap on screen
+}
+export interface CarryMarkIn {
+  snapshot_ts: string; curve_snap_id: number; discount_mark_id: number; level: number; repo: number;
+  started_from: StartedFrom; dividends: MarkedDiv[]; note: string;
+}
 export interface DivFetch { name: string; status: "new" | "unchanged" | "failed"; detail: string }
 
 /** One line on the Plots chart: which smile, drawn how. */

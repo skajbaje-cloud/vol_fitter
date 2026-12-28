@@ -31,10 +31,10 @@ def test_calls_pass_through():
         assert c.get("/api/carry/.NDX/schedule", params={"snapshot_ts": "2026-12-25T01:19:37"}).json() == {"ok": "/schedule/.NDX"}
         assert c.get("/api/carry/SPY.N/rlhf").json() == {"ok": "/rlhf/SPY.N"}
         body = {"name": "SPY.N", "repo": 0.0043}
-        for path in ("first-guess", "vols", "dividends/fetch"):
+        for path in ("first-guess", "vols", "level", "dividends/fetch"):
             assert c.post(f"/api/carry/{path}", json=body).json() == {"ok": f"/{path}"}
     assert seen[0][1] == "/schedule/.NDX?snapshot_ts=2026-12-25T01%3A19%3A37"
-    assert [json.loads(b) for *_, b in seen[2:]] == [body] * 3
+    assert [json.loads(b) for *_, b in seen[2:]] == [body] * 4
 
 
 @pytest.mark.parametrize("reply, status, says", [

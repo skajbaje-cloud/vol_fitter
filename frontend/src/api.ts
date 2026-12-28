@@ -2,7 +2,7 @@ import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
   DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
-  CarryGuess, CarryRlhf, CarrySchedule, CarryVols, CarryVolsIn, DivFetch,
+  CarryGuess, CarryMark, CarryMarkIn, CarryRlhf, CarrySchedule, CarryVols, CarryVolsIn, DivFetch,
   BoxOut, RateCurve, RateCurveIn, RateScheduleRow, RateSnap, SpreadMark, SpreadPoint, RateSnapDetail,
 } from "./types";
 
@@ -116,6 +116,10 @@ export const api = {
   carryGuess: (name: string, snapshot_ts: string) => post<CarryGuess>("api/carry/first-guess", { name, snapshot_ts }),
   carryRlhf: (name: string) => request<CarryRlhf>(`api/carry/${enc(name)}/rlhf`),
   carryVols: (body: CarryVolsIn) => post<CarryVols>("api/carry/vols", body),
+  /** The starting level that fits dividends and repo already set to this snap's forwards. */
+  carryLevel: (body: { name: string; snapshot_ts: string; repo: number; dividends: { ex_date: string; amount: number }[] }) => post<{ level: number }>("api/carry/level", body),
+  carryMarks: (name: string, snapshot: string) => request<CarryMark[]>(`api/carry/${enc(name)}/marks?${new URLSearchParams({ snapshot_ts: snapshot })}`),
+  contributeCarry: (name: string, m: CarryMarkIn) => post<{ mark_id: number; warning: string | null; marks: CarryMark[] }>(`api/carry/${enc(name)}/marks`, m),
   fetchDividends: (names: string[]) => post<DivFetch[]>("api/carry/dividends/fetch", { names }),
   /** Newest first, unusable ones included. */
   rateSnaps: (id: number) => request<RateSnap[]>(`api/rates/curves/${id}/snaps?limit=500`),
