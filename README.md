@@ -40,6 +40,7 @@ quotes.
 |---|---|
 | `scripts/batch_probe.py` | Finds the largest `get_data` batch that works for a chain. Run once per chain. |
 | `scripts/snap_and_price.py` | Snaps a live chain, prices it (forwards, implied vol, Greeks), persists everything to MySQL. |
+| `scripts/publish_excel_contract.py` | Creates or refreshes the read-only `xl_*` views the SnM workbook loads (fits, rates, repos, calendars). The only way to change them: edit `db/excel_contract.py`, then run this. |
 | `scripts/coupling_study.py` | Fits the multi-expiry coupling to one snapshot's monthlies (variants A: fixed skew, B: state-dependent skew); per-step CSVs, run comparison and smile/surface plots under `out/coupling/`. Read-only. |
 | `scripts/mask_bench.py` | Masking test bench: hides well-quoted wings, refits, and scores how well each fit method recovers them. Read-only. |
 
