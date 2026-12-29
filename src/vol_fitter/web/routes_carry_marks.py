@@ -6,6 +6,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from vol_fitter import config
 from vol_fitter.carry.models import CarryMark, MarkedDiv
 from vol_fitter.carry.service import CarryService, CarryServiceError
 from vol_fitter.db.repository import VolFitterRepository
@@ -58,7 +59,7 @@ def _keep_for_training(carry: CarryService, name: str, mark_id: int, mark: Carry
             "dividends": [{"ex_date": d.ex_date.isoformat(), "amount": d.amount, "kind": d.kind, "fixed": d.kind == "announced" and not d.edited}
                           for d in mark.divs if d.amount > 0]}
     try:
-        carry.post("contributions", json.dumps(copy))
+        carry.post("contributions", json.dumps(copy), config.CARRY_FIT_TIMEOUT_S)      # works the first guess out again if it has to
     except CarryServiceError as exc:
         logger.warning("%s: carry mark %d has no training copy: %s", name, mark_id, exc.detail)
         return f"Saved, but the copy for training wasn't: {exc.detail}"

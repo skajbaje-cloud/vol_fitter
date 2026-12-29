@@ -54,6 +54,19 @@ def test_failures_are_sentences(reply, status, says):
         assert c.get("/api/health").status_code == 200 and c.get("/api/logs").status_code == 200      # nothing else notices
 
 
+def test_a_guess_may_take_longer_than_a_slider():
+    waits = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        waits[req.url.path] = req.extensions["timeout"]["read"]
+        return httpx.Response(200, json={})
+
+    with client(handler) as c:
+        for path in ("first-guess", "vols"):
+            c.post(f"/api/carry/{path}", json={})
+    assert waits == {"/first-guess": 60.0, "/vols": 10.0}
+
+
 def test_no_dividend_fetch_while_a_snapshot_reads_lseg():
     class Busy:
         def list_jobs(self):

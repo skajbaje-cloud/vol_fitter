@@ -45,7 +45,7 @@ def rlhf(name: str, carry: CarryService = Depends(get_carry)) -> Response:
 @router.post("/first-guess")
 def first_guess(body: bytes = Depends(body_of), carry: CarryService = Depends(get_carry)) -> Response:
     """Curve 2."""
-    return _json(lambda: carry.post("first-guess", body))
+    return _json(lambda: carry.post("first-guess", body, config.CARRY_FIT_TIMEOUT_S))
 
 
 @router.post("/vols")

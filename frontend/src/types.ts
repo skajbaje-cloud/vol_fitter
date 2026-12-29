@@ -223,6 +223,7 @@ export interface CarryMarket {
 export interface CarryExpiry { expiry: string; T: number }                 // T: the stored business time vols are quoted on
 export interface CarrySchedule {
   name: string; snapshot_ts: string; fetched_ts: string | null;            // UTC; null: never fetched from LSEG
+  asked_ts?: string | null;                                                // UTC, when LSEG last answered, changed or not
   dividends: CarryDiv[]; event_version_id: number | null; dps_version_id: number | null;
   market: CarryMarket; expiries: CarryExpiry[]; trading_days: string[];
 }

@@ -75,7 +75,7 @@ RATE_SNAP_TIMES = ("10:15", "15:15")   # a new curve's schedule, in its own time
 
 # ---- carry service (carry_rlhf): dividends, repo and American vols for the Dividends tab ----
 CARRY_SERVICE_URL = os.environ.get("CARRY_SERVICE_URL", "http://127.0.0.1:8010")
-CARRY_TIMEOUT_S, CARRY_LSEG_TIMEOUT_S = 10.0, 60.0
+CARRY_TIMEOUT_S, CARRY_FIT_TIMEOUT_S, CARRY_LSEG_TIMEOUT_S = 10.0, 60.0, 60.0   # fit: a first guess, slow for SPY on battery
 
 # ---- pricing hyperparameters ----
 # Strike-selection band for the forward (F) LAD regression stage, in

@@ -121,6 +121,9 @@ export function DividendsPage({ names }: { names: NameOut[] }) {
     } catch (e) { setError((e as Error).message); return false; } finally { setBusy(""); }
   }
   const last = data?.marks.find((m) => m.in_force);
+  // LSEG's list moves by the day at most, so one answer a day is enough; the button comes back tomorrow.
+  const asked = schedule?.asked_ts ?? schedule?.fetched_ts, askedAt = asked ? utcDate(asked.slice(0, 19)) : null;
+  const askedToday = askedAt?.toDateString() === new Date().toDateString();
 
   const reason = data?.rlhf?.status === "ready" ? null : data?.rlhf?.reason ?? "Not available.";
   const has = (c: Curve) => (c === "rlhf" ? !reason : c === "forwards" ? !!guess : !!schedule?.fetched_ts);
@@ -136,8 +139,9 @@ export function DividendsPage({ names }: { names: NameOut[] }) {
               title={`Contributed from the ${fmtDay(last.market_ts)} ${last.market_ts.slice(11, 16)} snap`} onClick={() => again(last)}>{CURVE_NAMES.mark}</button>}
           </div></div>}
         <span className="spacer" />
-        {schedule && <button type="button" className={schedule.fetched_ts ? "btn-secondary" : "btn"} disabled={!!busy} onClick={fetchLseg}
-          title={schedule.fetched_ts ? `Last fetched ${utcDate(schedule.fetched_ts.slice(0, 19)).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : undefined}>Get LSEG dividends</button>}
+        {schedule && <button type="button" className={schedule.fetched_ts ? "btn-secondary" : "btn"} disabled={!!busy || askedToday} onClick={fetchLseg}
+          title={askedToday ? "Available again tomorrow" : askedAt ? `Last fetched ${askedAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : undefined}>
+          {askedToday ? `LSEG dividends fetched ${askedAt!.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "Get LSEG dividends"}</button>}
       </div>
 
       {(error || busy || note) && <div className={`note${error ? " error" : ""}`} role="status">{error || busy || note}</div>}
