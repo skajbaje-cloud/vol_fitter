@@ -40,6 +40,12 @@ names = Table(
     Column("group_name", String(32)),        # free-form tag for bulk selection, e.g. "US index"
     Column("expiry_filter", String(16)),     # "all" (default) | "monthly": which listed expiries to snap
     Column("timezone", String(64)),          # IANA zone the schedule's local times are in; NULL = never fires
+    Column("parent_name", String(32)),       # coupled: its surface is modelled from this name's latest fit by its
+                                             # strategy script (strategies/<name>.py), not fitted to quotes
+    Column("currency", String(3)),           # ISO code; picks the discount curve a div repo forward uses
+    Column("forward_source", String(16)),    # what fits use: NULL / "implied" (put-call parity) | "div_repo"
+    Column("exercise_style", String(1)),     # "A" | "E", from LSEG at the first snap; NULL = not known yet
+    Column("force_european", Boolean),       # fits price every option as European: NULL / 1 = yes; 0 = by exercise_style
     Column("created_ts", DateTime),
     Column("deleted_ts", DateTime),          # soft delete: hidden everywhere, data kept; re-registering revives it
 )
@@ -116,6 +122,9 @@ maturity_params = Table(
     Column("anchor_snapshot_ts", DateTime),    # previous fit used as anchor/warm start (NULL = none)
     Column("anchor_lambda", DOUBLE),           # lambda after any guard back-off
     Column("fit_method", String(16)),          # joint | independent
+    Column("forward_source", String(16)),      # forward the fit was made on: NULL = implied | "div_repo" | "american"
+    Column("fit_forward", DOUBLE),             # that forward and discount factor when the source isn't implied; the
+    Column("fit_discount_factor", DOUBLE),     # smile is written on them (NULL = forward / discount_factor above)
     Column("fit_ts", DateTime),
     UniqueConstraint("name_id", "snapshot_ts", "expiry_date", name="uq_maturity_params_name_ts_expiry"),
 )
@@ -218,6 +227,52 @@ dynamics_coefs = Table(
     Column("smile_w", DOUBLE),                    # sigmoid width of the fits it was estimated on
     Column("p_max", DOUBLE),                      # pruning threshold used
     UniqueConstraint("group_name", "created_ts", name="uq_dynamics_coefs_group_ts"),
+)
+
+# ---- div repo: discount rates by currency, repo rates and dividends by name, versioned ----
+# A forward is never stored: it is built when needed from a snapshot's own spot and the newest version of each
+# as of that snapshot's date (vol_fitter.div_repo). Every save is a new version; old versions are kept.
+#   drift b(t) = r(t) + repo(t);  F(T) = S e^{b(T)T} - sum_{t_i<=T} D_i e^{b(T)T - b(t_i)t_i};  DF(T) = e^{-r(T)T}
+div_repo_versions = Table(
+    "div_repo_versions",
+    metadata,
+    Column("version_id", Integer, primary_key=True, autoincrement=True),
+    Column("kind", String(16), nullable=False),        # discount | repo | divs
+    Column("currency", String(3)),                      # kind discount
+    Column("name_id", Integer, ForeignKey("names.name_id")),   # kinds repo, divs
+    Column("as_of", Date, nullable=False),             # applies to snapshots on or after this date
+    Column("entered_ts", DateTime, nullable=False),
+    Column("note", String(255)),
+)
+
+discount_rates = Table(
+    "discount_rates",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("version_id", Integer, ForeignKey("div_repo_versions.version_id"), nullable=False),
+    Column("tenor_years", DOUBLE, nullable=False),      # ACT/365
+    Column("rate", DOUBLE, nullable=False),             # zero rate, continuously compounded
+    UniqueConstraint("version_id", "tenor_years", name="uq_discount_rates_version_tenor"),
+)
+
+repo_rates = Table(
+    "repo_rates",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("version_id", Integer, ForeignKey("div_repo_versions.version_id"), nullable=False),
+    Column("tenor_years", DOUBLE, nullable=False),      # ACT/365
+    Column("rate", DOUBLE, nullable=False),             # financing over the discount rate, continuously compounded
+    UniqueConstraint("version_id", "tenor_years", name="uq_repo_rates_version_tenor"),
+)
+
+divs = Table(
+    "divs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("version_id", Integer, ForeignKey("div_repo_versions.version_id"), nullable=False),
+    Column("ex_date", Date, nullable=False),
+    Column("amount", DOUBLE, nullable=False),           # cash per share, the name's currency
+    Column("kind", String(16), nullable=False),         # announced | projected
 )
 
 app_settings = Table(

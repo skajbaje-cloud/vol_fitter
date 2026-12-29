@@ -42,6 +42,9 @@ class FakeQueue:
         self.jobs[job.id] = job
         return job
 
+    def submit(self, kind, name, payload=None, origin="manual"):      # rate curves other tests have scheduled
+        return self.submit_snapshot(name)
+
     def get(self, job_id):
         return self.jobs.get(job_id)
 

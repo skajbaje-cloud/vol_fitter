@@ -45,4 +45,4 @@ def _out(e: ExpirySpline) -> SplineExpiryOut:
 @router.get("/{name}/{snapshot_ts}", response_model=list[SplineExpiryOut])
 def spline_study(name: str, snapshot_ts: datetime, repo: VolFitterRepository = Depends(get_repo)) -> list[SplineExpiryOut]:
     record = require_name(repo, name)
-    return [_out(e) for e in run_spline_study(repo, record.name_id, snapshot_ts)]
+    return [_out(e) for e in run_spline_study(repo, record, snapshot_ts)]

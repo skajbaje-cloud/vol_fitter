@@ -1,6 +1,9 @@
 import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
-  SmileOut, SplineExpiry,
+  GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
+  DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
+  CarryGuess, CarryMark, CarryMarkIn, CarryRlhf, CarrySchedule, CarryVols, CarryVolsIn, DivFetch,
+  BoxOut, RateCurve, RateCurveIn, RateScheduleRow, RateSnap, SpreadMark, SpreadPoint, RateSnapDetail,
 } from "./types";
 
 // Relative URLs: the page is always served from the same origin as the API
@@ -41,8 +44,9 @@ export const api = {
   snapshots: (name: string) => request<string[]>(`api/names/${enc(name)}/snapshots`),
   maturities: (name: string, snapshot: string) =>
     cached<string[]>(`api/names/${enc(name)}/snapshots/${enc(snapshot)}/maturities`),
-  smile: (name: string, snapshot: string, expiry: string) =>
-    cached<SmileOut>(`api/smile?${new URLSearchParams({ name, snapshot_ts: snapshot, expiry })}`),
+  /** forward left out: the one the expiry was fitted on (the name's own setting if it isn't fitted). */
+  smile: (name: string, snapshot: string, expiry: string, forward?: ForwardSource) =>
+    cached<SmileOut>(`api/smile?${new URLSearchParams({ name, snapshot_ts: snapshot, expiry, ...(forward ? { forward } : {}) })}`),
   jobs: () => request<JobOut[]>("api/jobs"),
   job: (id: number) => request<JobOut>(`api/jobs/${id}`),
   runSnapshots: (names: string[]) => post<JobOut[]>("api/snapshots/run", { names }),
@@ -77,6 +81,49 @@ export const api = {
   /** Store these trial rows as their groups' current marks; returns the marks after saving. */
   saveDynamics: (rows: DynamicsRow[]) => post<DynamicsMark[]>("api/dynamics/save", { rows }),
   logs: () => request<string[]>("api/logs"),
+  couplingReports: () => request<ReportOut[]>("api/reports/coupling"),
+  couplingReportUrl: (run: string) => `api/reports/coupling/${enc(run)}`,
+  gpiqRuns: () => request<ReportOut[]>("api/reports/gpiq"),
+  gpiqSurface: (run: string) => request<GpiqSurface>(`api/reports/gpiq/${enc(run)}`),
+  coupledNames: () => request<CoupledName[]>("api/coupled"),
+  coupledScript: (name: string) => request<StrategyScript>(`api/coupled/${enc(name)}/script`),
+  saveCoupledScript: (name: string, source: string) => post<StrategyScript>(`api/coupled/${enc(name)}/script`, { source }, "PUT"),
+  /** preview: files only; latest: also stored as the name's fit (its surface everywhere else). */
+  runCoupled: (name: string, mode: CoupledRunMode) => post<JobOut>(`api/coupled/${enc(name)}/run`, { mode }),
+  coupledRuns: (name: string) => request<ReportOut[]>(`api/coupled/${enc(name)}/runs`),
+  coupledSurface: (name: string, run: string) => request<CoupledSurface>(`api/coupled/${enc(name)}/runs/${enc(run)}`),
+  /** Every version, newest first; key is a currency for discount curves, a name for repo and divs. */
+  divRepoVersions: (kind: DivRepoKind, key: string) => request<DivRepoVersion[]>(`api/div-repo/${kind}/${enc(key)}`),
+  saveDivRepo: (kind: DivRepoKind, key: string, body: DivRepoVersionIn) => post<DivRepoVersion>(`api/div-repo/${kind}/${enc(key)}`, body),
+  divRepoCurrencies: () => request<string[]>("api/div-repo/currencies"),
+  /** A snapshot's implied forwards next to the div repo's (its latest snapshot if none is given). */
+  divRepoForward: (name: string, snapshot?: string) =>
+    request<DivRepoForward>(`api/div-repo/forward?${new URLSearchParams({ name, ...(snapshot ? { snapshot_ts: snapshot } : {}) })}`),
+  rateCurves: () => request<RateCurve[]>("api/rates/curves"),
+  addRateCurve: (c: RateCurveIn) => post<RateCurve>("api/rates/curves", c),
+  saveRateCurve: (id: number, c: RateCurveIn) => post<RateCurve>(`api/rates/curves/${id}`, c, "PUT"),
+  snapRateCurve: (id: number) => post<JobOut>(`api/rates/curves/${id}/snap`, {}),
+  backfillRateCurve: (id: number, start: string, end: string) => post<JobOut>(`api/rates/curves/${id}/backfill`, { start, end }),
+  rateSchedule: () => request<RateScheduleRow[]>("api/rates/schedule"),
+  saveRateSchedule: (curveId: number, s: Omit<ScheduleItemIn, "name">) => post<RateScheduleRow[]>(`api/rates/schedule/${curveId}`, s, "PUT"),
+  /** Names with European options, whose call/put pairs show the discounting spread. */
+  boxNames: () => request<string[]>("api/rates/box/names"),
+  box: (name: string, snapshot: string) => request<BoxOut>(`api/rates/box?${new URLSearchParams({ name, snapshot_ts: snapshot })}`),
+  spreadMarks: (currency: string, house: string) => request<SpreadMark[]>(`api/rates/discount-spread/${currency}?clearing_house=${house}`),
+  saveSpreadMark: (currency: string, m: { clearing_house: string; applies_from: string; points: SpreadPoint[] }) =>
+    post<SpreadMark[]>(`api/rates/discount-spread/${currency}`, m),
+  carrySchedule: (name: string, snapshot: string) => request<CarrySchedule>(`api/carry/${enc(name)}/schedule?${new URLSearchParams({ snapshot_ts: snapshot })}`),
+  carryGuess: (name: string, snapshot_ts: string) => post<CarryGuess>("api/carry/first-guess", { name, snapshot_ts }),
+  carryRlhf: (name: string) => request<CarryRlhf>(`api/carry/${enc(name)}/rlhf`),
+  carryVols: (body: CarryVolsIn) => post<CarryVols>("api/carry/vols", body),
+  /** The starting level that fits dividends and repo already set to this snap's forwards. */
+  carryLevel: (body: { name: string; snapshot_ts: string; repo: number; dividends: { ex_date: string; amount: number }[] }) => post<{ level: number }>("api/carry/level", body),
+  carryMarks: (name: string, snapshot: string) => request<CarryMark[]>(`api/carry/${enc(name)}/marks?${new URLSearchParams({ snapshot_ts: snapshot })}`),
+  contributeCarry: (name: string, m: CarryMarkIn) => post<{ mark_id: number; warning: string | null; marks: CarryMark[] }>(`api/carry/${enc(name)}/marks`, m),
+  fetchDividends: (names: string[]) => post<DivFetch[]>("api/carry/dividends/fetch", { names }),
+  /** Newest first, unusable ones included. */
+  rateSnaps: (id: number) => request<RateSnap[]>(`api/rates/curves/${id}/snaps?limit=500`),
+  rateSnap: (snapId: number) => request<RateSnapDetail>(`api/rates/snaps/${snapId}`),
   /** A fit rewrites a snapshot's params, so cached smiles (which carry them) must be re-read. */
   forgetSmiles: () => { for (const k of [...cache.keys()]) if (k.startsWith("api/smile?")) cache.delete(k); },
 };

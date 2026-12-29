@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { CheckView } from "../components/NameEditor";
+import { RateScheduleRows } from "../components/RateScheduleRow";
 import { SchedulerStatus } from "../components/SchedulerStatus";
 import { type MenuItem, SelectMenu } from "../components/SelectMenu";
 import { UnderlyingsTable } from "../components/UnderlyingsTable";
@@ -167,6 +168,8 @@ export function UnderlyingsPage({ names, onNamesChanged, onOpenInPlots }: Props)
     await api.registerNames(rows.map((r) => ({
       name: r.ric, chain_ric: r.chain, display_name: r.display_name || null,
       group_name: r.group_name || null, expiry_filter: r.expiry_filter, active: r.active, timezone: r.timezone || null,
+      parent_name: r.parent_name || null, currency: r.currency || null, forward_source: r.forward_source,
+      force_european: r.force_european,
     })));
     const done = new Set(rows.map((r) => r.ric));
     setPending((all) => all.filter((r) => !done.has(r.ric)));
@@ -176,7 +179,7 @@ export function UnderlyingsPage({ names, onNamesChanged, onOpenInPlots }: Props)
   }
 
   const snapshot = (list: string[]) => act(async () => { await api.runSnapshots(list); await refreshJobs(); });
-  const fit = (list: string[], mode: "unfitted" | "snapshot" = "unfitted", ts?: string) =>
+  const fit = (list: string[], mode: "unfitted" | "latest" | "snapshot" = "unfitted", ts?: string) =>
     act(async () => { await api.runFits(list, mode, ts); await refreshJobs(); });
 
   function snapshotSelected() {
@@ -245,6 +248,7 @@ export function UnderlyingsPage({ names, onNamesChanged, onOpenInPlots }: Props)
   return (
     <div className="panel">
       <SchedulerStatus status={status} busy={saving} onPause={pause} />
+      <RateScheduleRows tick={status} onSaved={loadStatus} />
       <div className="names-bar">
         <SelectMenu items={menu} />
         <form className="add-rics" onSubmit={(e) => { e.preventDefault(); lookUp(); }}>
@@ -270,7 +274,7 @@ export function UnderlyingsPage({ names, onNamesChanged, onOpenInPlots }: Props)
           onRegister={(row) => act(() => register([row]), `Registered ${row.ric}.`)}
           onSaveName={saveName} onCheck={check}
           onDraft={(n, d) => setDrafts((all) => ({ ...all, [n]: d }))}
-          onSnapshot={(n) => snapshot([n])} onFit={(n) => fit([n])} onFitSnapshot={(n, s) => fit([n], "snapshot", s)}
+          onSnapshot={(n) => snapshot([n])} onFit={(n) => fit([n], names.find((x) => x.name === n)?.parent_name ? "latest" : "unfitted")} onFitSnapshot={(n, s) => fit([n], "snapshot", s)}
           onDelete={remove} onOpenInPlots={onOpenInPlots} />
       )}
       {(error || note || dirty.length > 0) && (

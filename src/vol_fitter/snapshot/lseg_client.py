@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import time
+from datetime import date
+from typing import Callable
 
 import pandas as pd
 
@@ -64,17 +66,25 @@ class LsegClient:
         return self._ld.discovery.search(view=getattr(Views, view), **kwargs)
 
     def get_with_retry(self, rics: list[str], fields: list[str]) -> pd.DataFrame:
+        return self._with_retry("get_data", lambda: self._ld.get_data(universe=rics, fields=fields))
+
+    def history(self, rics: list[str], fields: list[str], start: date, end: date) -> pd.DataFrame:
+        """Daily history: one row a day, columns (RIC, field) when several of each are asked for."""
+        return self._with_retry("get_history", lambda: self._ld.get_history(
+            universe=rics, fields=fields, start=start.isoformat(), end=end.isoformat(), interval="daily"))
+
+    def _with_retry(self, what: str, call: Callable[[], pd.DataFrame]) -> pd.DataFrame:
         last_exc: Exception | None = None
         for attempt in range(self.tries):
             try:
-                return self._ld.get_data(universe=rics, fields=fields)
+                return call()
             except Exception as exc:  # LSEG client raises various transient errors
                 last_exc = exc
                 if attempt == self.tries - 1:
                     break
                 wait = self.backoff_base**attempt
-                logger.warning("get_data failed (attempt %d/%d): %s; retrying in %.0fs",
-                                attempt + 1, self.tries, exc, wait)
+                logger.warning("%s failed (attempt %d/%d): %s; retrying in %.0fs",
+                                what, attempt + 1, self.tries, exc, wait)
                 time.sleep(wait)
-        logger.error("get_data failed after %d attempts", self.tries)
+        logger.error("%s failed after %d attempts", what, self.tries)
         raise last_exc

@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api", tags=["schedule"])
 _UPCOMING = 10
 
 
-def _run_out(r: ScheduleRun | None) -> ScheduleRunOut | None:
+def run_out(r: ScheduleRun | None) -> ScheduleRunOut | None:
     if r is None:
         return None
     return ScheduleRunOut(name=r.name, scheduled_for_utc=r.scheduled_for_utc, local_label=r.local_label,
@@ -45,7 +45,7 @@ def get_schedule(repo: VolFitterRepository = Depends(get_repo)) -> ScheduleOut:
             timezone=e.timezone, enabled=e.enabled, days=mask_to_days(e.days),
             times=[f"{t:%H:%M}" for t in e.times],
             next_fire_utc=nxt.fire_utc if nxt else None, next_fire_label=nxt.local_label if nxt else None,
-            last_run=_run_out(last.get(e.name_id)), est_duration_sec=durations.get(e.name_id),
+            last_run=run_out(last.get(e.name_id)), est_duration_sec=durations.get(e.name_id),
         ))
     return ScheduleOut(paused=is_paused(repo), names=rows)
 
@@ -70,15 +70,17 @@ def save_schedule(body: ScheduleSaveIn, repo: VolFitterRepository = Depends(get_
 @router.get("/scheduler/status", response_model=SchedulerStatusOut)
 def scheduler_status(request: Request, repo: VolFitterRepository = Depends(get_repo)) -> SchedulerStatusOut:
     now = utcnow()
+    entries = [*repo.list_rate_schedules(), *repo.list_schedules()]      # curves first, as they fire
     upcoming = sorted(
-        (f for e in repo.list_schedules() if _fires(e) for f in firings_between(e, now, now + timedelta(days=4))),
+        (f for e in entries if _fires(e) for f in firings_between(e, now, now + timedelta(days=4))),
         key=lambda f: f.fire_utc,
     )[:_UPCOMING]
     return SchedulerStatusOut(
         enabled=bool(getattr(request.app.state, "scheduler", None)), paused=is_paused(repo),
         last_tick_utc=last_tick(repo),
         upcoming=[UpcomingOut(name=f.name, fire_utc=f.fire_utc, local_label=f.local_label) for f in upcoming],
-        recent_runs=[_run_out(r) for r in repo.recent_runs(20)],
+        recent_runs=[run_out(r) for r in sorted([*repo.recent_rate_runs(20), *repo.recent_runs(20)],
+                                                key=lambda r: r.scheduled_for_utc, reverse=True)[:20]],
     )
 
 
