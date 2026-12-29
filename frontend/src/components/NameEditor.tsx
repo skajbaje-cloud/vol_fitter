@@ -9,6 +9,7 @@ export interface NameDraft {
   parent_name: string;            // "" = not coupled
   currency: string;               // "" = none set
   forward_source: ForwardSource;
+  force_european: boolean;
 }
 
 export interface CheckView { busy: boolean; text: string; warn?: boolean }
@@ -20,6 +21,7 @@ interface Props {
   groups: string[];
   parents: string[];              // names it can be coupled to
   check: CheckView | null;
+  style?: "A" | "E" | null;       // its options' exercise style, from LSEG; null: not known yet
   onChange: (d: NameDraft) => void;
   onCheck: () => void;
   actions: ReactNode;
@@ -30,18 +32,32 @@ const FORWARD_OPTIONS = [
   { value: "div_repo" as const, label: "Div repo" },
 ];
 
+const EUROPEAN_OPTIONS = [{ value: "on" as const, label: "On" }, { value: "off" as const, label: "Off" }];
+
+const STYLE_TEXT = { A: "LSEG: American options", E: "LSEG: European options" };
+
+function pricerHint(force: boolean, style: "A" | "E" | null): { text: string; warn?: boolean } {
+  if (force) return { text: `${style ? `${STYLE_TEXT[style]}. ` : ""}Every option is priced as European` };
+  if (style === "A") return { text: `${STYLE_TEXT.A}, priced with early exercise. Needs dividends contributed on the Dividends tab` };
+  if (style === "E") return { text: `${STYLE_TEXT.E}, priced as before` };
+  return { text: "Exercise style not known yet: snapshot it once before fitting", warn: true };
+}
+
 const EXPIRY_OPTIONS = [
   { value: "all" as const, label: "All listed" },
   { value: "monthly" as const, label: "Monthlies only" },
 ];
 
 /** Inline editor shown under a row: which chain, what to call it, which group, which expiries. */
-export function NameEditor({ id, value, candidates, groups, parents, check, onChange, onCheck, actions }: Props) {
+export function NameEditor({ id, value, candidates, groups, parents, check, style = null, onChange, onCheck, actions }: Props) {
   const set = (patch: Partial<NameDraft>) => onChange({ ...value, ...patch });
   const listed = candidates?.some((c) => c.chain_ric === value.chain) ?? false;
   const chainOk = CHAIN_RE.test(value.chain);
   const zoneOk = !value.timezone || allZones().includes(value.timezone);
   const zoneHint = !value.timezone ? "Needed for scheduled snaps" : zoneOk ? `${tzAbbr(value.timezone)} · ${offsetLabel(value.timezone)} now` : "Not a known time zone";
+
+  const hint = pricerHint(value.force_european, style);
+  const american = !value.force_european && style === "A";
 
   return (
     <div className="name-editor">
@@ -89,7 +105,10 @@ export function NameEditor({ id, value, candidates, groups, parents, check, onCh
           <span className={!value.currency || /^[A-Z]{3}$/.test(value.currency) ? "muted" : "warn-text"}>Picks the discount curve (Div repo tab)</span></label>
         <div className="field"><span className="field-label">Forward</span>
           <Seg label="Forward" value={value.forward_source} options={FORWARD_OPTIONS} onChange={(v) => set({ forward_source: v })} />
-          <span className="muted">{value.forward_source === "div_repo" ? "Fits use the div repo forward at each snapshot's spot" : "Fits use the snapshot's put-call parity forward"}</span></div>
+          <span className="muted">{american ? "Not used: American fits read their own from the quotes" : value.forward_source === "div_repo" ? "Fits use the div repo forward at each snapshot's spot" : "Fits use the snapshot's put-call parity forward"}</span></div>
+        <div className="field"><span className="field-label">Force European</span>
+          <Seg label="Force European" value={value.force_european ? "on" : "off"} options={EUROPEAN_OPTIONS} onChange={(v) => set({ force_european: v === "on" })} />
+          <span className={hint.warn ? "warn-text" : "muted"}>{hint.text}</span></div>
         <label className="field"><span className="field-label">Coupled to</span>
           <select value={value.parent_name} aria-label="Coupled to" onChange={(e) => set({ parent_name: e.target.value })}>
             <option value="">Not coupled: fitted to its own quotes</option>

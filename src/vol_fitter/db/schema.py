@@ -44,7 +44,8 @@ names = Table(
                                              # strategy script (strategies/<name>.py), not fitted to quotes
     Column("currency", String(3)),           # ISO code; picks the discount curve a div repo forward uses
     Column("forward_source", String(16)),    # what fits use: NULL / "implied" (put-call parity) | "div_repo"
-    Column("exercise_style", String(1)),     # "A" | "E", from LSEG at the first snap; NULL = not known yet. Fits don't use it
+    Column("exercise_style", String(1)),     # "A" | "E", from LSEG at the first snap; NULL = not known yet
+    Column("force_european", Boolean),       # fits price every option as European: NULL / 1 = yes; 0 = by exercise_style
     Column("created_ts", DateTime),
     Column("deleted_ts", DateTime),          # soft delete: hidden everywhere, data kept; re-registering revives it
 )
@@ -121,7 +122,9 @@ maturity_params = Table(
     Column("anchor_snapshot_ts", DateTime),    # previous fit used as anchor/warm start (NULL = none)
     Column("anchor_lambda", DOUBLE),           # lambda after any guard back-off
     Column("fit_method", String(16)),          # joint | independent
-    Column("forward_source", String(16)),      # forward the fit was made on: NULL = implied | "div_repo"
+    Column("forward_source", String(16)),      # forward the fit was made on: NULL = implied | "div_repo" | "american"
+    Column("fit_forward", DOUBLE),             # that forward and discount factor when the source isn't implied; the
+    Column("fit_discount_factor", DOUBLE),     # smile is written on them (NULL = forward / discount_factor above)
     Column("fit_ts", DateTime),
     UniqueConstraint("name_id", "snapshot_ts", "expiry_date", name="uq_maturity_params_name_ts_expiry"),
 )

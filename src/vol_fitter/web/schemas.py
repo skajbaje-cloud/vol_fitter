@@ -55,7 +55,7 @@ class SmileOut(BaseModel):
     model_w: float                   # today's global sigmoid width (a stored fit carries its own params.smile_w)
     params: MaturityParamsOut          # forward / discount_factor: the ones the quotes are shown on
     quotes: SmileQuotes
-    forward_source: str = "implied"    # implied | div_repo: what params.forward and the quote IVs are on
+    forward_source: str = "implied"    # implied | div_repo | american: what params.forward and the quote IVs are on
     implied_forward: float | None = None           # the snapshot's put-call parity fit, whichever is shown
     implied_discount_factor: float | None = None
 

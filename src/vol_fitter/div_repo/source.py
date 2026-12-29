@@ -1,8 +1,9 @@
-"""Put a snapshot on the forward a fit or a view asks for: implied (as stored) or div repo (built here).
+"""Put a snapshot on the forward a fit or a view asks for: implied (as stored), div repo (built here) or American.
 
 The stored quotes keep their implied-forward IVs. On div repo, every expiry's forward and discount factor are
 rebuilt from the snapshot's own spot and the div repo in force on its date, and the quotes' IVs and deltas are
-recomputed from them; nothing is written back.
+recomputed from them; nothing is written back. American does the same from vol_fitter.american: forwards with early
+exercise taken out, and vols from the tree.
 """
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ from datetime import date, datetime
 import numpy as np
 import pandas as pd
 
+from vol_fitter.american.models import AmericanError
+from vol_fitter.american.source import on_american
 from vol_fitter.db.models import NameRecord
 from vol_fitter.db.repository import VolFitterRepository
 from vol_fitter.div_repo.models import FORWARD_SOURCES, Curve, Div, DivRepo, DivRepoError
@@ -21,8 +24,19 @@ from vol_fitter.pricing.models import ForwardResult
 def check_source(source: str | None) -> str:
     source = source or "implied"
     if source not in FORWARD_SOURCES:
-        raise DivRepoError(f"unknown forward source '{source}' (implied | div_repo)")
+        raise DivRepoError(f"unknown forward source '{source}' ({' | '.join(FORWARD_SOURCES)})")
     return source
+
+
+def fit_source(rec: NameRecord) -> str:
+    """What the name's fits are made on: its forward setting, or American pricing if its options are American and the
+    name doesn't force European."""
+    if rec.force_european:
+        return check_source(rec.forward_source)
+    if rec.exercise_style is None:
+        raise AmericanError(f"LSEG hasn't said yet whether {rec.name}'s options are American or European. "
+                            "Snapshot it once, or force the European pricer.")
+    return "american" if rec.exercise_style == "A" else check_source(rec.forward_source)
 
 
 def load_div_repo(repo: VolFitterRepository, rec: NameRecord, on: date) -> DivRepo:
@@ -67,6 +81,8 @@ def on_forward(repo: VolFitterRepository, rec: NameRecord, snapshot_ts: datetime
     """(quotes, maturities, the div repo used or None) on the asked forward."""
     if check_source(source) == "implied":
         return quotes, mats, None
+    if source == "american":
+        return *on_american(repo, rec, snapshot_ts, quotes, mats), None
     snap = repo.fetch_snapshot(rec.name_id, snapshot_ts) or {}
     spot = snap.get("spot")
     if spot is None or not np.isfinite(spot):

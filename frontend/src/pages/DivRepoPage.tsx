@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { DivRepoEditor } from "../components/DivRepoEditor";
 import { fmtNum, fmtTs } from "../lib/format";
+import { pricedAmerican } from "../lib/names";
 import type { DivRepoForward, NameOut } from "../types";
 
 const bp = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}`);
@@ -42,7 +43,7 @@ export function DivRepoPage({ names }: { names: NameOut[] }) {
             </select>
           )}
           {rec && <span className="muted">currency <b className="mono">{rec.currency ?? "not set"}</b> · fits use the{" "}
-            <b>{rec.forward_source === "div_repo" ? "div repo" : "implied"}</b> forward (switch it in Underlyings)</span>}
+            <b>{pricedAmerican(rec) ? "American" : rec.forward_source === "div_repo" ? "div repo" : "implied"}</b> forward (switch it in Underlyings)</span>}
         </div>
         <div className="note">
           Drift b(t) = r(t) + repo(t). F(T) = S·e<sup>b(T)T</sup> − Σ D<sub>i</sub>·e<sup>b(T)T − b(t<sub>i</sub>)t<sub>i</sub></sup> over

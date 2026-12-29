@@ -81,7 +81,7 @@ export function PlotsPage({ names, series, setSeries, resetKey, onOpenInPlots }:
           <div className="field"><span className="field-label">X axis</span>
             <Seg label="X axis" value={xMode} options={X_OPTIONS} onChange={setXMode} />
           </div>
-          <div className="field" title="The forward the quotes and the curve's strikes are put on. As fitted: the one each expiry was fitted on (the name's own setting if not fitted). Div repo: built from the snapshot's spot and the name's div repo (Div repo tab), quote IVs recomputed.">
+          <div className="field" title="The forward the quotes and the curve's strikes are put on. As fitted: the one each expiry was fitted on (the name's own setting if not fitted). Div repo: built from the snapshot's spot and the name's div repo (Div repo tab), quote IVs recomputed. A name fitted as American opens on its American forwards and vols; Implied shows it as European.">
             <span className="field-label">Forward</span>
             <Seg label="Forward" value={fwd} options={FORWARD_VIEWS} onChange={setFwd} />
           </div>

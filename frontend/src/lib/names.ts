@@ -19,7 +19,11 @@ export interface PendingName {
   parent_name: string;            // "" = not coupled
   currency: string;               // pre-filled from the look-up
   forward_source: ForwardSource;
+  force_european: boolean;
 }
+
+/** Fits price it as American: European isn't forced, and LSEG says its options are American. */
+export const pricedAmerican = (n: { force_european: boolean; exercise_style: "A" | "E" | null }) => !n.force_european && n.exercise_style === "A";
 
 export type PendingState = "looking" | "notfound" | "choose" | "ready";
 
@@ -36,6 +40,7 @@ export function newPending(ric: string, lookupJob: number | null): PendingName {
   return {
     ric, lookupJob, lookup: null, lookupError: "", chain: "", display_name: "", group_name: "",
     expiry_filter: "all", active: true, timezone: "", parent_name: "", currency: "", forward_source: "implied",
+    force_european: true,
   };
 }
 

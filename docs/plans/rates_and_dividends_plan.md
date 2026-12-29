@@ -368,6 +368,15 @@ adjusted repo at expiry j:   sⱼ = s + ln(Fⱼ / F_model(Tⱼ)) / τ(Tⱼ)
 - Names you haven't switched keep today's fits exactly.
 - The old div repo forward gets fixed then too: it dates New York afternoon snaps a day late and starts from the stored spot.
 
+**Built for American names, 29 Dec, for QQQ first:** on QQQ's 28 Dec 23:18 snap, call and put bid-ask vols overlap at every strike of all 14 expiries. December 2027 has 78% of its quotes inside bid-ask, against 16% on the European vols. What differs from the plan:
+
+- The switch is `names.force_european`, on by default, not a new `forward_source`. Off, `exercise_style` picks the pricer, and European options keep today's fits.
+- Each fit row records `forward_source = "american"` with the forward and discount factor it was made on (`fit_forward`, `fit_discount_factor`). `forward` and `discount_factor` stay the snapshot's put-call parity ones.
+- Only early exercise comes from the tree (101 steps); the rest of each price is Black-76. Prices are within 7 cents of carry_rlhf's 2001 steps, which is 0.03 vol points at most.
+- The starting level is solved on each snap from its forwards, so a late spot doesn't matter.
+- A missing curve, spread, contribution or exercise style stops the fit with a message. Snapshots from before the first contribution are left as they are.
+- Not solved by this: expiries up to September 2027 still fail. Their vols are consistent, since the Lab's curvature study passes inside bid-ask, but quotes about 0.1 vol points wide are tighter than the four-parameter smile can follow.
+
 ## Building rules
 
 - One branch per step from main, in its own worktree. vol_fitter runs against `vol_fitter_dev` with `VOL_FITTER_SCHEDULER=off`, on a free port (8006 onward).

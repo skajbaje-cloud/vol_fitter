@@ -25,6 +25,7 @@ quotes.
 |---|---|
 | `vol_fitter.snapshot` | Point-in-time option chain snapshots from LSEG (universe cache, std-dev window, batching/retries). |
 | `vol_fitter.pricing` | Per-maturity forward/discount-factor (robust LAD regression on put-call parity) and Black-76 price/implied-vol/Greeks (vectorized, Jäckel-style OTM reduction for the IV solve). |
+| `vol_fitter.american` | American options in the fits, for names with Force European off: forwards with early exercise taken out, and vols from a binomial tree, on the contributed dividends and repo. |
 | `vol_fitter.db` | MySQL schema (`names`, `snapshots`, `raw_quotes`, `maturity_params`, `master_params`) and a thin SQLAlchemy Core repository. |
 | `vol_fitter.smile` | The per-expiry smile `sigma(z) = atm + skew·z + kappa_put·(z+)² + kappa_call·(z−)²`, `z = Φ⁻¹(forward call delta)`, and its input frame. |
 | `vol_fitter.bidask_fit` | Fits any vol model inside bid-ask (exponential walls, outlier classification). Model-agnostic. |
@@ -65,7 +66,8 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
   you mark over it from index box spreads.
 - **Dividends**: a name's dividends and repo on sliders, under its call and
   put vols, started from LSEG's schedule or its implied forwards. Contributing
-  saves them; fits don't use them yet. Needs the carry service from the
+  saves them; only names priced as American (Force European off, on the
+  Underlyings tab) use them in fits. Needs the carry service from the
   carry_rlhf project running (`python -m carry_rlhf.service`).
 - **Logs**: recent server log lines (in memory, cleared on restart).
 

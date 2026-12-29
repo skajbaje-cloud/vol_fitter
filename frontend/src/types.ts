@@ -5,6 +5,8 @@ export type SeriesType = "bidask" | "mid" | "fitted";
 export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo" | "rates" | "dividends" | "underlyings" | "logs";
 /** The forward quotes are put on: implied (put-call parity, as snapped) or built from the name's div repo. */
 export type ForwardSource = "implied" | "div_repo";
+/** What a fit was made on, or a view is shown on: a forward above with European vols, or American pricing. */
+export type PricedOn = ForwardSource | "american";
 
 export interface ReportOut { run: string; modified: string; size_kb: number }
 
@@ -32,6 +34,7 @@ export interface NameOut {
   currency: string | null;        // picks the discount curve of a div repo forward
   forward_source: ForwardSource;  // the forward its fits use
   exercise_style: "A" | "E" | null;   // American or European options, from LSEG; null: not asked yet
+  force_european: boolean;        // false: fits price American options as American
   last_snapshot_ts: string | null;
 }
 
@@ -47,6 +50,7 @@ export interface NameIn {
   parent_name?: string | null;
   currency?: string | null;
   forward_source?: ForwardSource;
+  force_european?: boolean;
 }
 
 export type NamePatch = Partial<Omit<NameIn, "name">>;
@@ -101,8 +105,8 @@ export interface MaturityParams {
   n_fit_quotes: number | null;
   n_outliers: number | null;
   fit_method?: string | null;
-  /** the forward the fit was made on; null = implied */
-  forward_source?: ForwardSource | null;
+  /** what the fit was made on; null = implied */
+  forward_source?: PricedOn | null;
 }
 
 type Nullable = (number | null)[];
@@ -119,7 +123,7 @@ export interface SmileOut {
   model_w: number;
   /** params.forward / discount_factor and the quote IVs are on this forward */
   params: MaturityParams;
-  forward_source: ForwardSource;
+  forward_source: PricedOn;
   implied_forward: number | null;
   implied_discount_factor: number | null;
   quotes: {

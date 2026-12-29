@@ -45,6 +45,7 @@ class NameOut(BaseModel):
     currency: str | None = None       # picks the discount curve of a div repo forward
     forward_source: ForwardSource = "implied"   # the forward its fits use
     exercise_style: Literal["A", "E"] | None = None   # None: not asked LSEG yet
+    force_european: bool = True       # False: fits price American options as American
     last_snapshot_ts: datetime | None = None
 
 
@@ -59,6 +60,7 @@ class NameIn(BaseModel):
     parent_name: str | None = Field(default=None, pattern=RIC_PATTERN)
     currency: str | None = Field(default=None, pattern=CURRENCY_PATTERN)
     forward_source: ForwardSource = "implied"
+    force_european: bool = True
 
 
 class NamePatch(BaseModel):
@@ -71,6 +73,7 @@ class NamePatch(BaseModel):
     parent_name: str | None = Field(default=None, pattern=RIC_PATTERN)   # null: not coupled
     currency: str | None = Field(default=None, pattern=CURRENCY_PATTERN)
     forward_source: ForwardSource | None = None
+    force_european: bool | None = None
 
 
 class LookupRequest(BaseModel):

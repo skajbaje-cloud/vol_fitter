@@ -23,6 +23,7 @@ class NameRecord:
     currency: str | None = None  # ISO code; picks the discount curve for a div repo forward
     forward_source: str | None = None  # what its fits use: None/"implied" (put-call parity) | "div_repo"
     exercise_style: str | None = None  # "A" | "E" from LSEG; set by set_exercise_style, ignored on insert
+    force_european: bool = True  # fits price every option as European; False = by exercise_style
     name_id: int | None = None  # set when read back from the database, ignored on insert
 
 
