@@ -3,7 +3,7 @@ import { PARAM_SPECS, type LabStats, type ZParams } from "../lib/zquad";
 interface Props {
   p: ZParams;
   w: number;                     // sigmoid width the curve is drawn with
-  fitted: ZParams | null;        // stored fit for this expiry, if any
+  fitted: ZParams;               // stored fit for this expiry (no fit: the sliders aren't shown)
   stats: LabStats;
   onChange: (p: ZParams) => void;
   onReset: () => void;
@@ -26,12 +26,10 @@ export function ParamSliders({ p, w, fitted, stats, onChange, onReset }: Props) 
             </div>
             <input id={`lab-${s.key}`} type="range" min={s.min} max={s.max} step={s.step} value={p[s.key]}
               onChange={(e) => onChange({ ...p, [s.key]: +e.target.value })} />
-            <span className="mono muted lab-fit">{fitted ? `fit ${fitted[s.key].toFixed(4)}` : "not fitted yet"}</span>
+            <span className="mono muted lab-fit">{`fit ${fitted[s.key].toFixed(4)}`}</span>
           </div>
         ))}
-        <button type="button" className="chip" onClick={onReset}>
-          {fitted ? "Reset to fitted values" : "Reset to starting guess"}
-        </button>
+        <button type="button" className="chip" onClick={onReset}>Reset to fitted values</button>
       </div>
       <div className="lab-stats">
         <div className={stats.inside < 0.5 ? "bad" : ""}><b className="mono">{Math.round(stats.inside * 100)}%</b><span>quotes inside</span></div>

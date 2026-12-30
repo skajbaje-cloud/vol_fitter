@@ -10,7 +10,7 @@ import { ParamSliders } from "../components/ParamSliders";
 import { ParamStudy } from "../components/ParamStudy";
 import { Seg } from "../components/Seg";
 import { StepSelect } from "../components/StepSelect";
-import { type LabAxis, type ZParams, evaluate, fittedParams, guessParams, labW } from "../lib/zquad";
+import { type LabAxis, type ZParams, evaluate, fittedParams, fittedW, quotePoints } from "../lib/zquad";
 import type { NameOut, SeriesSpec, SmileOut } from "../types";
 
 type View = "smile" | "curvature" | "params" | "time" | "fwd" | "pred" | "dyn";
@@ -64,14 +64,14 @@ const AXES = [
   { value: "z" as const, label: "Φ⁻¹(1 − call Δ)" },
 ];
 
-/** Drag the four smile parameters and see how the curve sits against the quotes. */
+/** Drag the four smile parameters and see how the curve sits against the quotes. An expiry with no stored fit shows its quotes only. */
 function SmileLab({ names, viewSwitch }: { names: NameOut[]; viewSwitch: ReactNode }) {
   const picker = useNameSnapshot(names);
   const { name, snapshot } = picker;
   const [mats, setMats] = useState<string[]>([]);
   const [expiry, setExpiry] = useState("");
   const [smile, setSmile] = useState<SmileOut | null>(null);
-  const [p, setP] = useState<ZParams | null>(null);
+  const [p, setP] = useState<ZParams | null>(null);      // null: not fitted, so no model
   const [ax, setAx] = useState<LabAxis>("delta");
   const [error, setError] = useState("");
 
@@ -87,15 +87,16 @@ function SmileLab({ names, viewSwitch }: { names: NameOut[]; viewSwitch: ReactNo
     if (!snapshot || !expiry || !mats.includes(expiry)) return;
     let live = true;
     api.smile(name, snapshot, expiry).then(
-      (s) => { if (!live) return; setSmile(s); setP(fittedParams(s) ?? guessParams(s)); setError(""); },
+      (s) => { if (!live) return; setSmile(s); setP(fittedParams(s)); setError(""); },
       (e: Error) => live && setError(e.message),
     );
     return () => { live = false; };
   }, [name, snapshot, expiry, mats]);
 
   const fitted = smile ? fittedParams(smile) : null;
-  const w = smile ? labW(smile) : 0;
-  const result = useMemo(() => (smile && p ? evaluate(smile, p, ax, w) : null), [smile, p, ax, w]);
+  const w = smile ? fittedW(smile) : 0;
+  const { points, stats } = useMemo(() => (!smile ? { points: [], stats: null }
+    : p ? evaluate(smile, p, ax, w) : { points: quotePoints(smile, ax), stats: null }), [smile, p, ax, w]);
 
   return (
     <>
@@ -110,12 +111,18 @@ function SmileLab({ names, viewSwitch }: { names: NameOut[]; viewSwitch: ReactNo
       </div>
 
       {error && <div className="note error">{error}</div>}
-      {smile && p && result && (
+      {smile && (
         <div className="plots-layout">
-          <div className="panel"><LabCharts points={result.points} p={p} ax={ax} w={w} /></div>
+          <div className="panel"><LabCharts points={points} p={p} ax={ax} w={w} /></div>
           <div className="side-stack">
-            <ParamSliders p={p} w={w} fitted={fitted} stats={result.stats} onChange={setP}
-              onReset={() => setP(fitted ?? guessParams(smile))} />
+            {p && fitted && stats
+              ? <ParamSliders p={p} w={w} fitted={fitted} stats={stats} onChange={setP} onReset={() => setP(fitted)} />
+              : (
+                <div className="panel">
+                  <div className="panel-head">Parameters</div>
+                  <div className="muted empty">Not fitted yet, so there is no model to show. Fit this snapshot from the Underlyings tab.</div>
+                </div>
+              )}
             <ForwardPanel smile={smile} />
           </div>
         </div>
