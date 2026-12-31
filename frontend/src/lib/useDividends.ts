@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { CarryGuess, CarryMark, CarryRlhf, CarrySchedule, CarrySnap, StartedFrom } from "../types";
-import { cents, dividendRows, fitStart, paid, startAt, toMarked, withFit, type Curve, type DivRow } from "./carry";
+import { ADDED, cents, dividendRows, fitStart, paid, startAt, toMarked, withFit, type Curve, type DivRow } from "./carry";
 
 interface Loaded {
   name: string; schedule: CarrySchedule; rlhf: CarryRlhf | null; marks: CarryMark[];
@@ -108,7 +108,7 @@ export function useDividends(name: string, latest: string | null) {
   const remove = (key: string) => { setTouched(true); setRows((rs) => rs.filter((r) => r.key !== key)); };
   const add = (date: string) => {
     setTouched(true);
-    setRows((rs) => [...rs, { key: `m${++added.current}`, kind: "manual", basis: "added by you", lsegDate: null, lseg: null, mark: null, forwards: null, rlhf: null, from: null,
+    setRows((rs) => [...rs, { key: `m${++added.current}`, kind: "manual", basis: ADDED, lsegDate: null, lseg: null, mark: null, forwards: null, rlhf: null, from: null,
       date, amount: cents(rs.length ? rs[rs.length - 1].amount : 0.1), locked: false }]);
   };
   const setOwnRepo = (v: number) => { setTouched(true); setRepo(v); };

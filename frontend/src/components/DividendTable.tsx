@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { bpText, crossesExpiry, fmtAmount, fmtDate, weekday, type DivRow } from "../lib/carry";
+import { ADDED, bpText, crossesExpiry, fmtAmount, fmtDate, weekday, type DivRow } from "../lib/carry";
 import { DateInput } from "./DateInput";
 import { NumInput } from "./NumInput";
 import { TickSlider } from "./TickSlider";
@@ -38,7 +38,8 @@ export function DividendTable({ rows, tradingDays, expiries, contributed, repo, 
             const what = r.lsegDate ? `dividend of ${fmtDate(r.lsegDate)}` : "added dividend", moved = r.lsegDate != null && r.date !== r.lsegDate;
             return (
               <tr key={r.key} className={r.locked ? "locked" : ""}>
-                <td title={r.basis}>{r.lsegDate ? <>{fmtDate(r.lsegDate)}<div className="sub">{r.kind === "announced" ? "announced" : r.basis.replace(/^date /, "").replace(/, (latest amount|amount paid).*/, "")}</div></> : <span className="muted">added by you</span>}</td>
+                <td title={r.basis}>{r.lsegDate ? <>{fmtDate(r.lsegDate)}<div className="sub">{r.kind === "announced" ? "announced" : r.basis.replace(/^date /, "").replace(/, (latest amount|amount paid).*/, "")}</div></>
+                  : r.basis === ADDED || !r.mark ? <span className="muted">{ADDED}</span> : <>{fmtDate(r.mark.lseg_ex_date ?? r.mark.ex_date)}<div className="sub">{r.basis}</div></>}</td>
                 {contributed != null && <td>{fmtAmount(r.mark?.amount ?? null)}</td>}<td>{fmtAmount(r.lseg)}</td><td>{fmtAmount(r.forwards)}</td><td {...off}>{fmtAmount(r.rlhf)}</td>
                 <td><div className="slide">
                   <NumInput label={`Amount, ${what}`} value={r.amount} digits={4} min={0} disabled={r.locked} onChange={(amount) => onRow(r.key, { amount })} />

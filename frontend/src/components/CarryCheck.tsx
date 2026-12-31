@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { fmtDate, marketText, paid, startExpiry, volGap, type DivRow } from "../lib/carry";
+import { bpsOf, fmtDate, marketText, paid, startExpiry, volGap, type DivRow } from "../lib/carry";
 import { fmtDay } from "../lib/rates";
 import { useCarryVols } from "../lib/useCarryVols";
 import type { CarryGuess, CarrySnap } from "../types";
 import { CallPutVolChart } from "./CallPutVolChart";
 import { ExpiryStrip } from "./ExpiryStrip";
-import { ForwardTable } from "./ForwardTable";
+import { ForwardTable, type ForwardRow } from "./ForwardTable";
 import { Seg } from "./Seg";
 
 interface Props {
@@ -21,11 +21,16 @@ function useForwards({ snap, rows, repo, level, guess, expiry }: Pick<Props, "sn
   const { vols, settled, error } = useCarryVols(query);
   const forwards = useMemo(() => {
     const model = new Map((vols?.forwards ?? []).map((f) => [f.expiry, f.model])), read = new Map((settled?.forwards ?? []).map((f) => [f.expiry, f]));
-    return snap.expiries.flatMap(({ expiry: e, T }) => {
+    const out: ForwardRow[] = [];
+    for (const { expiry: e, T } of snap.expiries) {
       const g = guess?.forwards.find((f) => f.expiry === e), implied = read.get(e)?.forward ?? g?.forward, mine = model.get(e);
-      return implied == null || mine == null ? [] : [{ expiry: e, T, implied, error: read.get(e)?.error ?? g?.error ?? 0, mine, guess: g }];
-    });
-  }, [snap, guess, vols, settled]);
+      if (implied == null || mine == null) continue;
+      const since = out[out.length - 1]?.expiry ?? snap.market.trade_date;                    // the days the pricing counts too: after the one before, up to this one
+      const divs = rows.filter((r) => r.amount > 0 && r.date > since && r.date <= e), sum = divs.reduce((s, d) => s + d.amount, 0);
+      out.push({ expiry: e, T, implied, error: read.get(e)?.error ?? g?.error ?? 0, mine, guess: g, divs, cumulative: (out[out.length - 1]?.cumulative ?? 0) + sum });
+    }
+    return out;
+  }, [snap, rows, guess, vols, settled]);
   return { vols, error, forwards };
 }
 
@@ -35,10 +40,7 @@ export function CarryCheck({ snap, rows, repo, level, guess, base, rlhfReason, e
   const { vols, error, forwards } = useForwards({ snap, rows, repo, level, guess, expiry });
   useEffect(() => { if (!snap.expiries.some((e) => e.expiry === expiry)) setExpiry(startExpiry(snap.expiries.map((e) => e.expiry), rows)); }, [snap]);
   const { market } = snap, now = forwards.find((f) => f.expiry === expiry);
-  const strip = forwards.map((f, i) => {
-    const since = i ? forwards[i - 1].expiry : market.trade_date;
-    return { expiry: f.expiry, gap: volGap(f.implied, f.mine, f.T), miss: f.implied - f.mine, error: f.error, nDivs: rows.filter((r) => r.amount > 0 && r.date > since && r.date <= f.expiry).length };
-  });
+  const strip = forwards.map((f) => ({ expiry: f.expiry, gap: volGap(f.implied, f.mine, f.T), miss: bpsOf(f.implied - f.mine, f.implied), error: bpsOf(f.error, f.implied), nDivs: f.divs.length }));
   return (
     <>
       <div className="panel">

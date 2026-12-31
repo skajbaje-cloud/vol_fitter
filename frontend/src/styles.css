@@ -430,6 +430,10 @@ input::placeholder { color: var(--text-muted); }
 .mono-cells td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .stats-table tr.sel-row td { background: var(--accent-dim); }
 .fwd-scroll { max-height: 420px; overflow: auto; }
+.fwd-table th.grp { text-align: right; border-bottom: none; padding-bottom: 0; color: var(--text-secondary); }
+.fwd-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.fwd-table th[title] { cursor: help; }
+.fwd-table th[rowspan] { vertical-align: bottom; }
 .contribute { padding: 10px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .contribute-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .contribute-row input { flex: 0 1 260px; }
