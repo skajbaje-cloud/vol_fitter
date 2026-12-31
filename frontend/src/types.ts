@@ -2,9 +2,11 @@ export type XMode = "delta" | "z" | "strike" | "moneyness";
 /** How the lower Plots panel compares each series with the baseline. */
 export type Compare = "diff" | "ratio";
 export type SeriesType = "bidask" | "mid" | "fitted";
-export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo" | "underlyings" | "logs";
+export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo" | "rates" | "dividends" | "underlyings" | "logs";
 /** The forward quotes are put on: implied (put-call parity, as snapped) or built from the name's div repo. */
 export type ForwardSource = "implied" | "div_repo";
+/** What a fit was made on, or a view is shown on: a forward above with European vols, or American pricing. */
+export type PricedOn = ForwardSource | "american";
 
 export interface ReportOut { run: string; modified: string; size_kb: number }
 
@@ -31,6 +33,8 @@ export interface NameOut {
   parent_name: string | null;     // coupled: surface modelled from this name's fit by its strategy script
   currency: string | null;        // picks the discount curve of a div repo forward
   forward_source: ForwardSource;  // the forward its fits use
+  exercise_style: "A" | "E" | null;   // American or European options, from LSEG; null: not asked yet
+  force_european: boolean;        // false: fits price American options as American
   last_snapshot_ts: string | null;
 }
 
@@ -46,6 +50,7 @@ export interface NameIn {
   parent_name?: string | null;
   currency?: string | null;
   forward_source?: ForwardSource;
+  force_european?: boolean;
 }
 
 export type NamePatch = Partial<Omit<NameIn, "name">>;
@@ -100,8 +105,8 @@ export interface MaturityParams {
   n_fit_quotes: number | null;
   n_outliers: number | null;
   fit_method?: string | null;
-  /** the forward the fit was made on; null = implied */
-  forward_source?: ForwardSource | null;
+  /** what the fit was made on; null = implied */
+  forward_source?: PricedOn | null;
 }
 
 type Nullable = (number | null)[];
@@ -118,7 +123,7 @@ export interface SmileOut {
   model_w: number;
   /** params.forward / discount_factor and the quote IVs are on this forward */
   params: MaturityParams;
-  forward_source: ForwardSource;
+  forward_source: PricedOn;
   implied_forward: number | null;
   implied_discount_factor: number | null;
   quotes: {
@@ -137,7 +142,7 @@ export interface SmileOut {
 
 export interface JobOut {
   id: number;
-  kind: "snapshot" | "lookup" | "check" | "fit";
+  kind: "snapshot" | "lookup" | "check" | "fit" | "rates";
   name: string;
   status: "queued" | "running" | "done" | "failed";
   submitted_at: string;
@@ -155,7 +160,107 @@ export interface JobOut {
   lookup: NameLookup[] | null;
   check: ChainCheck | null;
   fit: FitSnapshotSummary[] | null;
+  rates: RateRun | null;
 }
+
+// ---- rate curves ----
+/** Which LSEG curve a currency uses, and how to read it. */
+export interface RateCurveIn {
+  currency: string; label: string;
+  ric_pattern: string;                  // "{tenor}" is replaced by each tenor
+  tenors: string[];
+  quote_field: string; history_field: string;
+  compounding: "annual" | "continuous";
+  timezone: string; days: number; enabled: boolean; is_default: boolean;
+}
+export interface RateSnap {
+  snap_id: number; curve_id: number;
+  snap_ts: string;                      // same clock as option snapshots
+  market_ts: string;                    // the same moment in the curve's own time zone
+  value_date: string | null;
+  source: "live" | "daily"; origin: "manual" | "schedule" | "backfill";
+  status: "ok" | "stale" | "failed";    // only ok snaps are ever used
+  reason: string | null; n_points: number;
+}
+export interface CurvePoint { tenor: string; maturity: string; tenor_years: number; quote: number; zero_rate: number }
+export interface RateSnapDetail extends RateSnap { points: CurvePoint[] }
+export interface RateCurve extends RateCurveIn {
+  curve_id: number; name: string;
+  in_force: RateSnap | null;            // the newest usable snap
+  sessions_old: number | null;          // trading days since its value date
+}
+export interface BoxPoint { expiry: string; tau: number; n_strikes: number; discount_factor: number; forward: number; spread: number }
+/** What one option snap's call/put pairs imply for discounting, over the curve in force then. */
+export interface BoxOut {
+  name: string; currency: string; snapshot_ts: string; market_ts: string;
+  curve_snap_id: number; curve_market_ts: string; curve_source: "live" | "daily";
+  suggested: number | null;             // middle of the longer expiries; never applied by itself
+  points: BoxPoint[];
+}
+export interface SpreadPoint { tenor_years: number; spread: number }        // decimal; 0.0043 = 43bp
+export interface SpreadMark {
+  mark_id: number; currency: string; clearing_house: string;
+  applies_from: string; entered_ts: string;                                 // the curve's time zone
+  note: string | null; points: SpreadPoint[]; in_force: boolean;
+}
+export interface RateScheduleRow {
+  curve_id: number; name: string; timezone: string; enabled: boolean; days: Day[];
+  times: string[];                      // "HH:MM" local to `timezone`
+  next_fire_utc: string | null; next_fire_label: string | null;
+  last_run: ScheduleRun | null;
+}
+export interface RateRun {
+  curve_id: number; mode: "snap" | "backfill"; status: "ok" | "stale" | "failed"; reason: string | null;
+  n_stored: number; n_already: number; snap_id: number | null;
+}
+
+/** Dividends tab. Passed through from the carry service (carry_rlhf/service/schemas.py). */
+export type DivKind = "announced" | "scheduled" | "projected" | "manual";
+export interface CarryDiv { ex_date: string; amount: number; kind: DivKind; fixed: boolean; basis: string }
+export interface CarryMarket {
+  trade_date: string; market_ts: string;                                   // the snap, New York time
+  spot: number | null; currency: string;
+  curve_name: string; curve_snap_id: number; curve_market_ts: string; curve_source: "live" | "daily";
+  discount_mark_id: number; discount_spread: number;                       // at one year; repo starts here
+  spread_later: boolean;                                                   // first marked after this snap
+  american: boolean; style_known: boolean;
+}
+export interface CarryExpiry { expiry: string; T: number }                 // T: the stored business time vols are quoted on
+export interface CarrySchedule {
+  name: string; start: string; fetched_ts: string | null;                  // start: New York day, dividends go ex after it. UTC; null: never fetched from LSEG
+  asked_ts?: string | null;                                                // UTC, when LSEG last answered, changed or not
+  dividends: CarryDiv[]; trading_days: string[]; repo: number;             // where repo starts
+}
+/** What dividends and repo are checked against. */
+export interface CarrySnap { name: string; snapshot_ts: string; market: CarryMarket; expiries: CarryExpiry[] }
+export interface CarryForward { expiry: string; forward: number; error: number; model: number; n_pairs: number }
+/** A curve on a snap: the stock level it starts from, and its forward at every expiry. */
+export interface CarryLevel { level: number; forwards: { expiry: string; model: number }[] }
+export interface CarryGuess {
+  name: string; snapshot_ts: string; level: number; repo: number; repo_error: number;
+  dividends: CarryDiv[]; forwards: CarryForward[];
+  gaps: { start: string; end: string; paid: number; error: number; n_divs: number }[];
+  worst_miss: number;
+}
+export interface CarryRlhf { status: "not_ready" | "ready"; reason: string | null; repo: number | null; dividends: CarryDiv[] }
+export interface CarryVolsIn {
+  name: string; snapshot_ts: string; level: number; repo: number; expiry: string; scope: "near" | "full";
+  dividends: { ex_date: string; amount: number }[];
+}
+type Vols = (number | null)[];
+export interface CarryVols {
+  expiry: string; scope: "near" | "full"; strike: number[]; call_bid: Vols; call_ask: Vols; put_bid: Vols; put_ask: Vols;
+  forwards: { expiry: string; model: number; forward: number | null; error: number | null }[];
+}
+/** Dividends and repo contributed earlier; never changed once saved. */
+export interface MarkedDiv { ex_date: string; amount: number; kind: DivKind; lseg_ex_date: string | null; lseg_amount: number | null; edited: boolean }
+export type StartedFrom = "lseg" | "forwards" | "rlhf" | "mark" | "manual";
+export interface CarryMark {
+  mark_id: number; snapshot_ts: string; repo: number; started_from: StartedFrom;     // applies from this snap on
+  dividends: MarkedDiv[]; note: string | null; entered_ts: string;
+}
+export interface CarryMarkIn { repo: number; started_from: StartedFrom; dividends: MarkedDiv[]; note: string }
+export interface DivFetch { name: string; status: "new" | "unchanged" | "failed"; detail: string }
 
 /** One line on the Plots chart: which smile, drawn how. */
 export interface SeriesSpec {

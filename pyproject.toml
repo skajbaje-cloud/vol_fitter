@@ -15,6 +15,7 @@ dependencies = [
     "python-dotenv",
     "fastapi",
     "uvicorn[standard]",
+    "httpx",
 ]
 
 [project.optional-dependencies]

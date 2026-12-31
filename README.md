@@ -25,6 +25,7 @@ quotes.
 |---|---|
 | `vol_fitter.snapshot` | Point-in-time option chain snapshots from LSEG (universe cache, std-dev window, batching/retries). |
 | `vol_fitter.pricing` | Per-maturity forward/discount-factor (robust LAD regression on put-call parity) and Black-76 price/implied-vol/Greeks (vectorized, Jäckel-style OTM reduction for the IV solve). |
+| `vol_fitter.american` | American options in the fits, for names with Force European off: forwards with early exercise taken out, and vols from a binomial tree, on the contributed dividends and repo. |
 | `vol_fitter.db` | MySQL schema (`names`, `snapshots`, `raw_quotes`, `maturity_params`, `master_params`) and a thin SQLAlchemy Core repository. |
 | `vol_fitter.smile` | The per-expiry smile `sigma(z) = atm + skew·z + kappa_put·(z+)² + kappa_call·(z−)²`, `z = Φ⁻¹(forward call delta)`, and its input frame. |
 | `vol_fitter.bidask_fit` | Fits any vol model inside bid-ask (exponential walls, outlier classification). Model-agnostic. |
@@ -39,6 +40,7 @@ quotes.
 |---|---|
 | `scripts/batch_probe.py` | Finds the largest `get_data` batch that works for a chain. Run once per chain. |
 | `scripts/snap_and_price.py` | Snaps a live chain, prices it (forwards, implied vol, Greeks), persists everything to MySQL. |
+| `scripts/publish_excel_contract.py` | Creates or refreshes the read-only `xl_*` views the SnM workbook loads (fits, rates, repos, calendars). The only way to change them: edit `db/excel_contract.py`, then run this. |
 | `scripts/coupling_study.py` | Fits the multi-expiry coupling to one snapshot's monthlies (variants A: fixed skew, B: state-dependent skew); per-step CSVs, run comparison and smile/surface plots under `out/coupling/`. Read-only. |
 | `scripts/mask_bench.py` | Masking test bench: hides well-quoted wings, refits, and scores how well each fit method recovers them. Read-only. |
 
@@ -51,7 +53,7 @@ looked up from the `names` table.
 
 ## Web console
 
-React + Plotly frontend in `frontend/`, served by FastAPI. Four tabs:
+React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
 
 - **Plots**: smiles vs 1 − call Δ, strike or moneyness; overlay and diff
   series. The Grid view shows every expiry of one snapshot, or one expiry
@@ -61,6 +63,17 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Four tabs:
 - **Underlyings**: one row per name to register, snapshot, schedule, fit and
   delete. Delete is soft: the data is kept, and adding the RIC again brings
   it back.
+- **Rates**: the SOFR zero curve snapped from LSEG, and the discounting spread
+  you mark over it from index box spreads.
+- **Dividends** (US names only; other markets are greyed out until their
+  trading days are built): get a name's dividends from LSEG, or type them in, and
+  contribute them with a repo; no snapshot, rate curve or spread is needed.
+  The latest contribution is then checked against the latest snapshot, on
+  sliders under its call and put vols, and fitted to its implied forwards.
+  A contribution applies from the name's latest snapshot on. Excel uses it,
+  and so do fits of names priced as American (Force European off, on the
+  Underlyings tab). Needs the carry service from the
+  carry_rlhf project running (`python -m carry_rlhf.service`).
 - **Logs**: recent server log lines (in memory, cleared on restart).
 
 Because the repo lives on Google Drive (which can't hold `node_modules`),

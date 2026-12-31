@@ -10,7 +10,7 @@ export interface Draft { times: string[]; days: Day[]; enabled: boolean }   // t
 
 const pad = (t: string[]) => [...t, ...Array(MAX_SLOTS).fill("")].slice(0, MAX_SLOTS);
 export const filled = (d: Draft) => d.times.filter(Boolean);
-export const fromRow = (r: ScheduleRow): Draft => ({ times: pad(r.times), days: r.days, enabled: r.enabled });
+export const fromRow = (r: Pick<ScheduleRow, "times" | "days" | "enabled">): Draft => ({ times: pad(r.times), days: r.days, enabled: r.enabled });
 
 /** Sorted, de-duplicated, empty slots last. */
 export const normalise = (d: Draft): Draft => ({ ...d, times: pad([...new Set(filled(d))].sort()) });

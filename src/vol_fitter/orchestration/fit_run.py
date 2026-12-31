@@ -9,7 +9,8 @@ successful fit of the same expiry (within ANCHOR_MAX_AGE_DAYS) is the warm start
 when config.ANCHOR_LAMBDA > 0 -- also the parameter-space anchor.
 
 The forward is the name's forward_source: implied (stored with the snapshot) or div_repo (built from the snapshot's
-spot and the div repo in force that day, quotes repriced on it). The fit rows record which.
+spot and the div repo in force that day, quotes repriced on it). A name with American options that doesn't force the
+European pricer is fitted on vol_fitter.american instead. The fit rows record which, and the forward itself.
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ import pandas as pd
 from vol_fitter import config
 from vol_fitter.bidask_fit import BidAskFitter, FitConfig, FitResult, QuoteClass
 from vol_fitter.db.repository import VolFitterRepository
-from vol_fitter.div_repo.source import check_source, on_forward
+from vol_fitter.american.models import AmericanError
+from vol_fitter.div_repo.source import check_source, fit_source, on_forward
 from vol_fitter.joint_fit import GroupReference, JointFitter, expiries_by_T, start_params
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.orchestration.models import ExpiryFitSummary, FitRunResult
@@ -64,7 +66,7 @@ def run_fit(
     model = model or DeltaSmileModel()
     fitter = BidAskFitter(cfg)
 
-    source = check_source(forward_source or rec.forward_source)
+    source = check_source(forward_source) if forward_source else fit_source(rec)
     quotes, mats, _ = on_forward(repo, rec, snapshot_ts, repo.fetch_quotes(rec.name_id, snapshot_ts),
                                  repo.fetch_maturity_params(rec.name_id, snapshot_ts), source)
     frame = FitFrameBuilder().build(quotes, mats)
@@ -76,12 +78,13 @@ def run_fit(
         fits = fit_independent(frame, model, fitter, _previous_fits(repo, rec.name_id, snapshot_ts) if anchor else {})
 
     fit_ts = datetime.now().replace(microsecond=0)
+    made_on = {r.expiry_date: (r.forward, r.discount_factor) for r in mats.itertuples()} if source != "implied" else {}
     mat_rows, quote_frames, summaries = [], [], []
     for expiry, grp, res, anchor_ts in fits:
         summary = _summary(expiry, res, anchor_ts)
         summaries.append(summary)
         mat_rows.append(_maturity_row(rec.name_id, snapshot_ts, expiry, grp, res, summary, model, fit_ts, method,
-                                      source))
+                                      source, *made_on.get(expiry, (None, None))))
         quote_frames.append(_quote_rows(rec.name_id, snapshot_ts, grp, res))
         logger.info("%s %s: %s, %.0f%% inside of %d, p=%s%s", underlying, expiry, res.status.value,
                     100 * res.pct_inside, res.n_quotes, np.round(res.p, 4),
@@ -135,7 +138,7 @@ def run_unfitted(repo: VolFitterRepository, underlying: str, anchor: bool = True
     rec = repo.get_name(underlying)
     if rec is None:
         raise UnregisteredNameError(f"'{underlying}' isn't registered")
-    return [run_fit(repo, underlying, ts, anchor=anchor) for ts in repo.list_unfitted_snapshots(rec.name_id)]
+    return _run_each(repo, underlying, repo.list_unfitted_snapshots(rec.name_id), anchor)
 
 
 def run_all(repo: VolFitterRepository, underlying: str, anchor: bool = True) -> list[FitRunResult]:
@@ -143,7 +146,21 @@ def run_all(repo: VolFitterRepository, underlying: str, anchor: bool = True) -> 
     rec = repo.get_name(underlying)
     if rec is None:
         raise UnregisteredNameError(f"'{underlying}' isn't registered")
-    return [run_fit(repo, underlying, ts, anchor=anchor) for ts in sorted(repo.list_snapshot_timestamps(rec.name_id))]
+    return _run_each(repo, underlying, sorted(repo.list_snapshot_timestamps(rec.name_id)), anchor)
+
+
+def _run_each(repo: VolFitterRepository, underlying: str, stamps: list[datetime], anchor: bool) -> list[FitRunResult]:
+    """One fit per snapshot, oldest first. One that can't be priced as American (taken before any dividends were
+    contributed, say) is left as it is; the newest one raises instead, since that's the fit being asked for."""
+    out = []
+    for ts in stamps:
+        try:
+            out.append(run_fit(repo, underlying, ts, anchor=anchor))
+        except AmericanError as exc:
+            if ts == stamps[-1]:
+                raise
+            logger.warning("%s @ %s left as it is: %s", underlying, ts, exc)
+    return out
 
 
 def run_fit_job(repo: VolFitterRepository, underlying: str, mode: str,
@@ -188,7 +205,8 @@ def _summary(expiry, res: FitResult, anchor_ts) -> ExpiryFitSummary:
 
 
 def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFitSummary, model, fit_ts,
-                  method: str, source: str = "implied") -> dict:
+                  method: str, source: str = "implied", forward: float | None = None,
+                  discount: float | None = None) -> dict:
     two = grp["bid_iv"].notna() & grp["ask_iv"].notna() & ~res.quotes["excluded"]
     mid = 0.5 * (grp["bid_iv"] + grp["ask_iv"])
     rmse = float(np.sqrt(np.mean((res.quotes.loc[two, "model_iv"] - mid[two]) ** 2))) if two.any() else None
@@ -203,6 +221,7 @@ def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFi
         "anchor_snapshot_ts": s.anchor_snapshot_ts, "anchor_lambda": res.anchor_lambda,
         "smile_w": model.cfg.sigmoid_w, "fit_method": method, "fit_ts": fit_ts,
         "forward_source": None if source == "implied" else source,
+        "fit_forward": forward, "fit_discount_factor": discount,
     }
 
 

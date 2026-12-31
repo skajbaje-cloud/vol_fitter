@@ -11,7 +11,9 @@ from datetime import date, datetime
 
 import pandas as pd
 
+from vol_fitter.db.models import NameRecord
 from vol_fitter.db.repository import VolFitterRepository
+from vol_fitter.div_repo.source import on_forward
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.smile.bidask_spline import BidAskSpline
 from vol_fitter.smile.models import SplineConfig, SplineFit
@@ -33,12 +35,15 @@ class ExpirySpline:
     model: dict | None          # the stored per-expiry smile params, when that expiry was fitted
 
 
-def run_spline_study(repo: VolFitterRepository, name_id: int, snapshot_ts: datetime,
+def run_spline_study(repo: VolFitterRepository, rec: NameRecord, snapshot_ts: datetime,
                      cfg: SplineConfig = SplineConfig()) -> list[ExpirySpline]:
     # Quotes never change, so the spline fits are cached; model params (a refit rewrites them) are read fresh.
-    mats = repo.fetch_maturity_params(name_id, snapshot_ts).sort_values("expiry_date")
+    # A snapshot fitted as American is studied on the same vols and forwards as its fit.
+    mats = repo.fetch_maturity_params(rec.name_id, snapshot_ts).sort_values("expiry_date")
+    source = "american" if (mats["forward_source"] == "american").any() else "implied"
+    quotes, mats, _ = on_forward(repo, rec, snapshot_ts, repo.fetch_quotes(rec.name_id, snapshot_ts), mats, source)
     mats = mats[mats["forward"].notna() & mats["T"].notna() & (mats["T"] > 0)]
-    fits = _fits(repo, name_id, snapshot_ts, mats, cfg)
+    fits = _fits((rec.name_id, snapshot_ts, cfg, tuple(mats["forward"])), quotes, mats, cfg)
     out = []
     for _, m in mats.iterrows():
         model = {c: float(m[c]) for c in _MODEL_COLS} if all(pd.notna(m.get(c)) for c in _MODEL_COLS) else None
@@ -49,19 +54,18 @@ def run_spline_study(repo: VolFitterRepository, name_id: int, snapshot_ts: datet
     return out
 
 
-def _fits(repo, name_id: int, snapshot_ts: datetime, mats: pd.DataFrame, cfg: SplineConfig) -> dict[date, SplineFit]:
-    key = (name_id, snapshot_ts, cfg)
+def _fits(key: tuple, quotes: pd.DataFrame, mats: pd.DataFrame, cfg: SplineConfig) -> dict[date, SplineFit]:
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]
     t0 = time.time()
-    quotes = repo.fetch_quotes(name_id, snapshot_ts).sort_values(["strike", "is_call"])
+    quotes = quotes.sort_values(["strike", "is_call"])
     builder, spline = SplinePointBuilder(cfg), BidAskSpline(cfg)
     fits = {}
     for _, m in mats.iterrows():
         q = quotes[quotes["expiry_date"] == m["expiry_date"]]
         fits[m["expiry_date"]] = spline.fit(builder.build(q, float(m["forward"]), float(m["T"])), float(m["T"]))
-    logger.info("spline study name_id=%s @ %s: %d expiries in %.1fs", name_id, snapshot_ts, len(fits), time.time() - t0)
+    logger.info("spline study name_id=%s @ %s: %d expiries in %.1fs", *key[:2], len(fits), time.time() - t0)
     _CACHE[key] = fits
     while len(_CACHE) > _CACHE_SIZE:
         _CACHE.popitem(last=False)

@@ -65,6 +65,27 @@ SCHEDULE_MAX_SLOTS = 5                 # snap times per name per day
 SCHEDULE_MIN_GAP_MIN = 10              # UI warns when a name's times are closer than this
 SCHEDULE_MISSED_LOOKBACK_DAYS = 3      # how far back missed firings are recorded after downtime
 
+# ---- rate curves ----
+DAILY_CURVE_TIME = "17:00"             # market time a daily curve is stamped at: only later option snaps can use it
+DEFAULT_CLEARING_HOUSE = "OCC"        # whose discounting spread listed US options use
+BOX_MAX_LOG_MONEYNESS, BOX_MIN_STRIKES = 0.6, 6
+BOX_MIN_TAU = 0.08                    # years; nearer expiries turn a tick of price into tens of bp
+BOX_SUGGEST_MIN_TAU = 0.7             # the suggested spread is the middle of expiries this long or longer
+RATE_SNAP_TIMES = ("10:15", "15:15")   # a new curve's schedule, in its own time zone
+
+# ---- carry service (carry_rlhf): dividends, repo and American vols for the Dividends tab ----
+CARRY_SERVICE_URL = os.environ.get("CARRY_SERVICE_URL", "http://127.0.0.1:8010")
+CARRY_TIMEOUT_S, CARRY_FIT_TIMEOUT_S, CARRY_LSEG_TIMEOUT_S = 10.0, 60.0, 60.0   # fit: a first guess, slow for SPY on battery
+
+# ---- American options in the fits (names with force_european off) ----
+AMERICAN_TREE_STEPS = 101              # Leisen-Reimer steps, odd; only the early-exercise value is taken from the tree
+AMERICAN_VOL_MIN, AMERICAN_VOL_MAX, AMERICAN_VOL_STEPS = 1e-3, 5.0, 60
+AMERICAN_PRICE_TOL = 1e-8              # a vol is found when it gives the price to within this fraction of the stock
+AMERICAN_MIN_PAIRS, AMERICAN_PAIRS = 4, 10      # call/put pairs an expiry needs, and how many near the money give its forward
+AMERICAN_MIN_ERROR = 1e-4              # floor on a forward's error, as a fraction of it: 1bp
+AMERICAN_FORWARD_PASSES, AMERICAN_FORWARD_TOL = 40, 1e-6     # forwards are measured until none moves by more than 0.01bp
+AMERICAN_SNAPS_KEPT = 16               # repriced snapshots kept in memory
+
 # ---- pricing hyperparameters ----
 # Strike-selection band for the forward (F) LAD regression stage, in
 # abs(log-moneyness) = |ln(K/F_guess)|. None = use every strike available.

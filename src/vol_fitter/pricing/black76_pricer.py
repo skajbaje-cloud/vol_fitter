@@ -13,6 +13,7 @@ import pandas as pd
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.pricing import black76_formulas, jackel_iv
 from vol_fitter.pricing.models import ForwardResult
+from vol_fitter.pricing.vol_dynamics import VolDynamics
 
 logger = get_logger(__name__)
 
@@ -25,8 +26,9 @@ class Black76Pricer:
         return black76_formulas.price(F, K, T, sigma, DF, is_call)
 
     @staticmethod
-    def greeks(F, K, T, sigma, DF, is_call) -> dict[str, np.ndarray]:
-        return black76_formulas.greeks(F, K, T, sigma, DF, is_call)
+    def greeks(F, K, T, sigma, DF, is_call, vd: VolDynamics | None = None) -> dict[str, np.ndarray]:
+        """vd (fitted mid smile + dynamics coefficients) adds delta_vd and gamma_vd; see black76_formulas."""
+        return black76_formulas.greeks(F, K, T, sigma, DF, is_call, vd)
 
     @staticmethod
     def implied_vol(price, F, K, T, DF, is_call) -> np.ndarray:

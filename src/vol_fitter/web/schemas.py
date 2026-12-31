@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 from vol_fitter.web.schemas_fits import FitSnapshotSummaryOut
+from vol_fitter.web.schemas_rates import RateRunOut
 from vol_fitter.web.schemas_names import ChainCheckOut, NameLookupOut, NameOut  # noqa: F401  (re-exported)
 
 
@@ -54,7 +55,7 @@ class SmileOut(BaseModel):
     model_w: float                   # today's global sigmoid width (a stored fit carries its own params.smile_w)
     params: MaturityParamsOut          # forward / discount_factor: the ones the quotes are shown on
     quotes: SmileQuotes
-    forward_source: str = "implied"    # implied | div_repo: what params.forward and the quote IVs are on
+    forward_source: str = "implied"    # implied | div_repo | american: what params.forward and the quote IVs are on
     implied_forward: float | None = None           # the snapshot's put-call parity fit, whichever is shown
     implied_discount_factor: float | None = None
 
@@ -83,3 +84,4 @@ class JobOut(BaseModel):
     lookup: list[NameLookupOut] | None = None    # kind == "lookup"
     check: ChainCheckOut | None = None           # kind == "check"
     fit: list[FitSnapshotSummaryOut] | None = None   # kind == "fit": one entry per snapshot fitted
+    rates: RateRunOut | None = None              # kind == "rates"

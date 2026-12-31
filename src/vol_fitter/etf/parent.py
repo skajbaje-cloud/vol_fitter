@@ -1,7 +1,7 @@
 """The parent's side of a coupled fit: its fitted monthlies, carry and session calendar at one snapshot.
 
 Its carry follows the forward its monthlies were fitted on: a div repo fit brings its marked discount curve, repo and
-dividends along (vol_fitter.etf.grid.Carry.from_div_repo); an implied fit, the monthlies' forwards."""
+dividends along (vol_fitter.etf.grid.Carry.from_div_repo); an implied or American fit, the monthlies' forwards."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -66,6 +66,9 @@ def load_parent(repo: VolFitterRepository, name: str, snapshot_ts: datetime | No
     if df.empty or not snap or snap.get("spot") is None:
         raise CouplingError(f"no fitted snapshot of {name} at {ts}")
     dr = None
+    if "fit_forward" in df:                          # an American fit's smiles are on the forward it recorded
+        on = df["forward_source"] == "american"
+        df.loc[on, ["forward", "discount_factor"]] = df.loc[on, ["fit_forward", "fit_discount_factor"]].to_numpy()
     if "forward_source" in df and (df["forward_source"] == "div_repo").any():   # fitted on its div repo forward
         from vol_fitter.div_repo.source import on_forward
         _, df, dr = on_forward(repo, rec, pd.Timestamp(ts).to_pydatetime(), pd.DataFrame(), df, "div_repo")

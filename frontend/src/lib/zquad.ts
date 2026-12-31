@@ -65,40 +65,35 @@ export const volAtDelta = (p: ZParams, delta: number, w: number) => volAtZ(p, zO
 
 /** The sigmoid width a stored fit was made with (null: before the sigmoid, i.e. the kinked model). */
 export const fittedW = (s: SmileOut) => s.params.smile_w ?? 0;
-/** The width to draw this expiry with in the Lab: its fit's, or today's for an expiry not fitted yet. */
-export const labW = (s: SmileOut) => s.params.smile_w ?? s.model_w;
 
 /** Chart x for a call delta: 1 − Δ (puts left), or Φ⁻¹(1 − Δ) = −z (same orientation, wings stretched). */
 export const xOf = (axis: LabAxis, delta: number) => (axis === "delta" ? 1 - delta : -zOf(delta));
 
+/** The stored fit's params; null until the expiry is fitted (then no model is shown anywhere). */
 export function fittedParams(s: SmileOut): ZParams | null {
   const { sigma_atm, skew, kappa_put, kappa_call } = s.params;
   if (sigma_atm == null || skew == null || kappa_put == null || kappa_call == null) return null;
   return { atm: sigma_atm, skew, kp: kappa_put, kc: kappa_call };
 }
 
-/** Starting point for an unfitted expiry: atm and skew from near-the-money mids, no wings (as the fitter's guess). */
-export function guessParams(s: SmileOut): ZParams {
-  const pts: { z: number; mid: number }[] = [];
-  s.quotes.fwd_delta.forEach((d, i) => {
-    const b = s.quotes.bid_iv[i], a = s.quotes.ask_iv[i];
-    if (d != null && b != null && a != null) pts.push({ z: zOf(d), mid: 0.5 * (a + b) });
-  });
-  const near = pts.filter((q) => Math.abs(q.z) < 0.25).map((q) => q.mid).sort((x, y) => x - y);
-  const atm = near.length ? near[Math.floor(near.length / 2)] : 0.2;
-  const band = pts.filter((q) => Math.abs(q.z) < 0.7);
-  const mz = band.reduce((t, q) => t + q.z, 0) / (band.length || 1);
-  const mm = band.reduce((t, q) => t + q.mid, 0) / (band.length || 1);
-  const sxx = band.reduce((t, q) => t + (q.z - mz) ** 2, 0);
-  const skew = band.length >= 3 && sxx > 0 ? band.reduce((t, q) => t + (q.z - mz) * (q.mid - mm), 0) / sxx : 0;
-  return { atm, skew, kp: 0, kc: 0 };
-}
-
 export interface LabPoint {
   x: number; strike: number; isCall: boolean;
-  bid: number | null; ask: number | null; model: number; inside: boolean;
+  bid: number | null; ask: number | null;
+  model: number | null; inside: boolean | null;    // null: no model to judge the quote against
   resid: number | null; half: number | null;   // two-sided only: model − mid and the floored half-spread
 }
+
+/** Every usable quote with no model against it: what an unfitted expiry shows. */
+export function quotePoints(s: SmileOut, axis: LabAxis): LabPoint[] {
+  const q = s.quotes, points: LabPoint[] = [];
+  q.fwd_delta.forEach((d, i) => {
+    const b = q.bid_iv[i], a = q.ask_iv[i];
+    if (d == null || (b == null && a == null)) return;
+    points.push({ x: xOf(axis, d), strike: q.strike[i], isCall: q.is_call[i], bid: b, ask: a, model: null, inside: null, resid: null, half: null });
+  });
+  return points;
+}
+
 export interface LabStats { n: number; inside: number; withinHalf: number; medMissBp: number; maxMissVolPts: number }
 
 /** Every usable quote judged against the model with the fitter's rule (half-spread floored at h_min). */
