@@ -18,12 +18,9 @@ class MarkedDiv:
 @dataclass(frozen=True)
 class CarryMark:
     name_id: int
-    snapshot_ts: datetime
-    curve_snap_id: int
-    discount_mark_id: int
-    level: float
+    snapshot_ts: datetime             # applies from this snap on
     repo: float
-    started_from: str                 # lseg | forwards | rlhf | mark
+    started_from: str                 # lseg | forwards | rlhf | mark | manual
     divs: tuple[MarkedDiv, ...]
     note: str | None = None
     entered_ts: datetime | None = None

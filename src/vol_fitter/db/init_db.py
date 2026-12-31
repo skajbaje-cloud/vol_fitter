@@ -44,6 +44,24 @@ def add_missing_columns(engine: Engine) -> list[str]:
     return added
 
 
+def allow_nulls(engine: Engine) -> list[str]:
+    """Let a column of a live table be empty where the schema has come to allow it. Its type and values stay as they are."""
+    changed = []
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table in metadata.sorted_tables:
+            for have in inspector.get_columns(table.name) if table.name in existing_tables else ():
+                column = table.columns.get(have["name"])
+                if column is None or not column.nullable or have["nullable"]:
+                    continue
+                conn.execute(text(f"ALTER TABLE `{table.name}` MODIFY COLUMN `{column.name}` {have['type'].compile(dialect=engine.dialect)} NULL"))
+                changed.append(f"{table.name}.{column.name}")
+    if changed:
+        logger.info("Columns that can now be empty: %s", ", ".join(changed))
+    return changed
+
+
 def fill_missing_timezones(engine: Engine) -> list[str]:
     """Guess names.timezone from the RIC wherever it's still NULL; never overwrites a set zone."""
     filled = []
@@ -71,6 +89,7 @@ def create_tables(cfg: config.MySQLConfig | None = None) -> None:
     cfg = cfg or config.MySQLConfig.from_env()
     engine = build_engine(cfg)
     add_missing_columns(engine)
+    allow_nulls(engine)
     metadata.create_all(engine)
     fill_missing_timezones(engine)
     logger.info("All tables created/verified in '%s'", cfg.database)

@@ -72,11 +72,14 @@ RATE_AT_EXPIRY = f"""
             SELECT z.ccy, z.as_of_date, z.tenor, z.rate FROM xl_rates z WHERE NOT {HAS_MARK}"""
 
 # What the options say the stock was worth at a fit on American pricing: its nearest expiry's forward brought back at SOFR
-# plus the contributed repo. The stored spot can lag the option quotes, and a repo worked out against a lagging spot
+# plus the contributed repo: the fit discounts at SOFR plus the spread in force, which comes off again. The stored spot can lag the option quotes, and a repo worked out against a lagging spot
 # puts every forward off once the workbook moves to a live price.
 LEVEL = """LATERAL (
             SELECT e.fit_forward * EXP(LN(e.fit_discount_factor) + (COALESCE((SELECT p.spread FROM discount_spread_points p
-                       WHERE p.mark_id = k.discount_mark_id ORDER BY p.tenor_years LIMIT 1), 0) - k.repo)
+                       WHERE p.mark_id = (SELECT d.mark_id FROM discount_spread_marks d JOIN names w ON w.currency = d.currency
+                                          WHERE w.name_id = e.name_id AND d.clearing_house = 'OCC' AND d.applies_from <= e.snapshot_ts
+                                          ORDER BY d.applies_from DESC, d.mark_id DESC LIMIT 1)
+                       ORDER BY p.tenor_years LIMIT 1), 0) - k.repo)
                        * DATEDIFF(e.expiry_date, DATE(e.snapshot_ts)) / 365)
                    + COALESCE((SELECT SUM(v.amount) FROM carry_mark_divs v WHERE v.mark_id = k.mark_id
                                AND v.ex_date > DATE(e.snapshot_ts) AND v.ex_date <= e.expiry_date), 0) AS level
