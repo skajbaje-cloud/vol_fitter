@@ -20,7 +20,7 @@ class ParentMonthOut(BaseModel):
     expiry: date
     status: str | None               # the fitter's verdict: ok | failed; None: not fitted
     inside: float | None             # share of quotes inside bid-ask
-    miss: float | None               # RMS distance from the quotes' mid vols
+    miss: float | None               # RMS distance from the quotes' mid vols, between 5 and 95 delta
     problem: str | None              # why it can't be used
     used: bool                       # the run simulates on it
 

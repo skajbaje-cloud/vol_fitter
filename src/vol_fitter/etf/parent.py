@@ -2,7 +2,8 @@
 
 Only the smile parameters come from the fit, unchanged: spot, forwards and time to expiry are set from the close
 (orchestration.coupled_inputs). An expiry the fitter marked failed because its quotes are tighter than the smile can
-follow is used as long as the smile misses their mids by at most COUPLED_MAX_MISS; one that didn't converge isn't.
+follow is used as long as the smile misses their mids by at most COUPLED_MAX_MISS between COUPLED_MISS_DELTAS; one that
+didn't converge isn't.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ class ParentMonth:
     w: float                         # sigmoid width
     status: str | None               # the fitter's own verdict: ok | failed; None: not fitted
     inside: float | None             # share of quotes inside bid-ask
-    miss: float | None               # RMS distance from the quotes' mid vols
+    miss: float | None               # RMS distance from the quotes' mid vols, between COUPLED_MISS_DELTAS
     problem: str | None              # why it can't be used; None: it can
 
 
@@ -42,12 +43,26 @@ def _problem(status: str | None, flag: str | None, inside: float | None, miss: f
     if flag == UNSOLVED or inside is None or inside >= 1 - FitConfig.max_outside_frac:
         return "didn't converge"
     if miss is None or miss > config.COUPLED_MAX_MISS:
-        return f"misses its quotes by {100 * miss:.2f} vol points" if miss is not None else "has no two-sided quotes"
+        return f"misses its quotes by {100 * miss:.2f} vol points" if miss is not None else "has no two-sided quotes to check it on"
     return None
 
 
-def parent_months(fits: pd.DataFrame, timezone: str | None, close: date) -> list[ParentMonth]:
-    """The monthly expiries after the close, in order. fits: the parent's maturity_params at one snapshot."""
+def smile_misses(quotes: pd.DataFrame) -> dict[date, float]:
+    """{expiry: RMS(model - mid) in vol} over the quotes between COUPLED_MISS_DELTAS. quotes: repo.fetch_fit_spreads.
+
+    u is that distance in half-spreads, floored at h_min by the fit. The spread is the snapped one: taking early exercise
+    out moves both sides alike.
+    """
+    q = quotes[quotes["delta"].between(*config.COUPLED_MISS_DELTAS)]
+    miss = q["u"] * np.maximum(0.5 * (q["ask_iv"] - q["bid_iv"]), FitConfig.h_min)
+    mean = (miss ** 2).groupby(pd.to_datetime(q["expiry_date"]).dt.date).mean().dropna()
+    return {e: float(np.sqrt(v)) for e, v in mean.items()}
+
+
+def parent_months(fits: pd.DataFrame, quotes: pd.DataFrame, timezone: str | None, close: date) -> list[ParentMonth]:
+    """The monthly expiries after the close, in order. fits: the parent's maturity_params at one snapshot; quotes: the
+    same fit's repo.fetch_fit_spreads."""
+    misses = smile_misses(quotes)
     rows = filter_expiries(fits, "monthly", timezone, col="expiry_date").sort_values("expiry_date")
     rows = rows.astype(object).where(rows.notna(), None)
     out = []
@@ -55,8 +70,8 @@ def parent_months(fits: pd.DataFrame, timezone: str | None, close: date) -> list
         expiry = pd.Timestamp(r.expiry_date).date()
         if expiry > close:
             params = tuple(float("nan") if (v := getattr(r, p)) is None else float(v) for p in PARAMS)
-            out.append(ParentMonth(expiry, params, float(r.smile_w or 0.0), r.fit_status, r.pct_inside, r.smile_fit_rmse,
-                                   _problem(r.fit_status, r.smile_quality_flag, r.pct_inside, r.smile_fit_rmse)))
+            out.append(ParentMonth(expiry, params, float(r.smile_w or 0.0), r.fit_status, r.pct_inside, misses.get(expiry),
+                                   _problem(r.fit_status, r.smile_quality_flag, r.pct_inside, misses.get(expiry))))
     return out
 
 

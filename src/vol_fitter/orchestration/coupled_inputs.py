@@ -68,7 +68,7 @@ def _parent_fit(repo, x: CoupledInputs, parent_ts: datetime | None) -> None:
         raise CouplingError(f"{x.parent.name} has no fit" + (f" at {ts}" if ts else " yet"))
     x.parent_ts = pd.Timestamp(ts).to_pydatetime()
     if x.close_date:
-        x.months = parent_months(fits, x.parent.timezone, x.close_date)
+        x.months = parent_months(fits, repo.fetch_fit_spreads(x.parent.name_id, ts), x.parent.timezone, x.close_date)
 
 
 def _calls(repo, x: CoupledInputs, _) -> None:

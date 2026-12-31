@@ -56,8 +56,16 @@ def _parent_rows(nid: int, ts: datetime, atm: float) -> pd.DataFrame:
     rows = [dict(name_id=nid, snapshot_ts=ts, expiry_date=e, T=9.0, forward=1.0, discount_factor=0.1, fit_forward=2.0,
                  fit_discount_factor=0.2, forward_source="american", sigma_atm=atm + 0.002 * i, skew=0.05, kappa_put=0.03,
                  kappa_call=0.01, smile_w=0.7, fit_status="failed" if i < 5 else "ok", smile_quality_flag="failed" if i < 5 else "ok",
-                 pct_inside=0.2 if i < 5 else 0.8, smile_fit_rmse=0.0012) for i, e in enumerate(MONTHLIES)]
+                 pct_inside=0.2 if i < 5 else 0.8) for i, e in enumerate(MONTHLIES)]
     return pd.DataFrame(rows + [{**rows[0], "expiry_date": date(2027, 1, 8), "sigma_atm": 0.9}])      # a weekly: not read
+
+
+def _save_parent_quotes(repo, nid: int, ts: datetime, expiry: date, miss: float) -> None:
+    """Two quotes `miss` from the smile and a penny put ten vol points from it, spreads tighter than the fit's floor."""
+    q = pd.DataFrame([dict(name_id=nid, snapshot_ts=ts, instrument=f"P{expiry:%y%m%d}{k}", expiry_date=expiry, delta=d, u=m / 0.0025)
+                      for k, d, m in ((600, 0.7, miss), (700, 0.3, -miss), (400, 0.99, -0.1))])
+    repo.insert_quotes(q.drop(columns=["delta", "u"]).assign(is_call=False, bid_iv=0.1995, ask_iv=0.2005))
+    repo.upsert_fit_quotes(q.assign(excluded=False))
 
 
 @pytest.fixture(scope="module")
@@ -70,6 +78,8 @@ def fund(repo):
     for ts, atm in ((EARLIER, 0.25), (PARENT_TS, 0.18)):
         repo.upsert_snapshot(SnapshotRecord(parent, ts, spot=611.0))                       # a lagging spot changes nothing
         repo.upsert_maturity_params(_parent_rows(parent, ts, atm))
+        for e in MONTHLIES:
+            _save_parent_quotes(repo, parent, ts, e, 0.0075)
     repo.save_closes(parent, {CLOSE: QQQ, date(2026, 12, 29): 675.0, date(2026, 12, 31): 683.0})
     repo.save_closes(kid, {CLOSE: FUND, date(2026, 12, 29): 51.8})
     repo.save_carry_mark(CarryMark(parent, PARENT_TS, 0.0045, "manual", manual((date(2027, 3, 22), 0.8), (date(2027, 6, 21), 0.8))))
@@ -136,7 +146,6 @@ def test_what_holds_a_run(repo, fund, script):
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"smile_fit_rmse": 0.0061}, "2027-02-19 misses its quotes by 0.61 vol points"),
     ({"smile_quality_flag": "unsolved"}, "2027-02-19 didn't converge"),
     ({"pct_inside": 0.7}, "2027-02-19 didn't converge"),                    # failed with 70% inside: only the optimizer can have done it
     ({"fit_status": None}, "2027-02-19 isn't fitted"),
@@ -150,6 +159,18 @@ def test_a_parent_expiry_that_cannot_be_used(repo, fund, script, change, message
         assert x.holds == [f"needs 6 monthlies in a row from CPQ.O's fit and has 1: {message}"]
     finally:
         repo.upsert_maturity_params(rows)
+
+
+def test_a_parent_smile_is_judged_between_5_and_95_delta(repo, fund, script):
+    _, parent = fund
+    x = coupled_inputs(repo, repo.get_name("CPG.O"))
+    assert x.holds == [] and [m.miss for m in x.months] == pytest.approx([0.0075] * 7)      # the penny put doesn't count
+    try:
+        _save_parent_quotes(repo, parent, PARENT_TS, MONTHLIES[1], 0.0121)
+        x = coupled_inputs(repo, repo.get_name("CPG.O"))
+        assert x.holds == ["needs 6 monthlies in a row from CPQ.O's fit and has 1: 2027-02-19 misses its quotes by 1.21 vol points"]
+    finally:
+        _save_parent_quotes(repo, parent, PARENT_TS, MONTHLIES[1], 0.0075)
 
 
 def test_a_run_lands_on_the_funds_own_snapshot(repo, fund, script):

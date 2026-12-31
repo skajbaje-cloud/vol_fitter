@@ -434,7 +434,7 @@ export interface ParentMonth {
   expiry: string;
   status: string | null;          // the fitter's verdict; null: not fitted
   inside: number | null;          // share of quotes inside bid-ask
-  miss: number | null;            // RMS distance from the quotes' mid vols
+  miss: number | null;            // RMS distance from the quotes' mid vols, between 5 and 95 delta
   problem: string | null;         // why it can't be used
   used: boolean;                  // the run simulates on it
 }

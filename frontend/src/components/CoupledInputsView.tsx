@@ -33,7 +33,7 @@ export function CoupledInputsView({ f }: { f: CoupledName }) {
             <thead>
               <tr>
                 <th>expiry</th>
-                <th title="Average (RMS) distance of the smile from its quotes' mid vols. Over 0.5 vol points holds the run">miss, vol pts</th>
+                <th title="Average (RMS) distance of the smile from its quotes' mid vols, between 5 and 95 delta. Over 1 vol point holds the run">miss, vol pts</th>
                 <th title="Share of quotes the smile runs inside the bid-ask of. Tight quotes make this low on a good fit">inside</th>
                 <th title="The fitter's own verdict. A failed expiry with a small miss is used">fit</th>
                 <th />

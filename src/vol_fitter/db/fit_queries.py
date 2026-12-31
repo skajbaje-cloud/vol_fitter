@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 import pandas as pd
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 
 from vol_fitter.db import schema
 
@@ -22,6 +22,14 @@ class FitQueriesMixin:
         query = select(fq).where(fq.c.name_id == name_id, fq.c.snapshot_ts == snapshot_ts)
         if expiry_date is not None:
             query = query.where(fq.c.expiry_date == expiry_date)
+        return pd.read_sql(query, self.engine)
+
+    def fetch_fit_spreads(self, name_id: int, snapshot_ts: datetime) -> pd.DataFrame:
+        """The two-sided quotes a fit kept: expiry_date, delta, u, and the bid and ask vols as snapped."""
+        fq, rq = schema.fit_quotes, schema.raw_quotes
+        same = and_(rq.c.name_id == fq.c.name_id, rq.c.snapshot_ts == fq.c.snapshot_ts, rq.c.instrument == fq.c.instrument)
+        query = (select(fq.c.expiry_date, fq.c.delta, fq.c.u, rq.c.bid_iv, rq.c.ask_iv).select_from(fq.join(rq, same))
+                 .where(fq.c.name_id == name_id, fq.c.snapshot_ts == snapshot_ts, fq.c.u.is_not(None), fq.c.excluded.is_(False)))
         return pd.read_sql(query, self.engine)
 
     def list_fitted_snapshots(self, name_id: int, limit: int = 40) -> list[datetime]:

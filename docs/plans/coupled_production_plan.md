@@ -37,8 +37,11 @@ A fund that sells differently overrides `trade_dates` or `trade` in its own file
 ## Which parent expiries are used
 
 Tight quotes make the fitter mark good smiles as failed, so its verdict doesn't decide. A monthly is used if the fit
-converged and its average (RMS) miss is at most 0.5 vol points (`COUPLED_MAX_MISS`). The Coupled tab shows each one's miss.
-**To check on live data:** QQQ's real misses, before trusting the 0.5 (step 2 below).
+converged and its average (RMS) miss, over quotes between 5 and 95 delta (`COUPLED_MISS_DELTAS`), is at most 1 vol point
+(`COUPLED_MAX_MISS`). The Coupled tab shows each one's miss.
+
+Settled with the user on 2026-12-31 from QQQ's six fits of 29-30 December: over every quote January misses by 3.8-5.3, from
+puts worth cents, though it is good near the money; between 5 and 95 delta the first six monthlies miss by 0.53-0.80.
 
 ## Database
 
@@ -54,10 +57,8 @@ Before the merge, in a worktree of the branch; the live database is only read:
 
 1. `python scripts/close_probe.py`, Workspace signed in. Compare its columns with official closes for GPIQ.O and QQQ.O. If
    the match isn't `TRDPRC_1`, change `CLOSE_FIELD` in `src/vol_fitter/config.py` on the branch.
-2. QQQ's real misses: for its newest fits, list each monthly's `fit_status`, `pct_inside` and `smile_fit_rmse`, and what
-   `etf.parent.parent_months` and `usable_months` make of them. A run needs 6 usable monthlies in a row, and one more
-   if the calls run past the sixth. If good smiles are over 0.5 vol points, or bad ones under, settle
-   `COUPLED_MAX_MISS` with the user.
+2. QQQ's real misses: for its newest fits, list what `etf.parent.parent_months` and `usable_months` make of them. A run
+   needs 6 usable monthlies in a row, and one more if the calls run past the sixth. The limit is settled (above).
 3. `pytest`, with the main folder's `.env` settings in the environment. Without them the database tests are skipped, not
    failed: check none are. `test_rate_schedule.py::test_schedule_over_http` can fail from Wednesday afternoon to Thursday
    morning, New York time: it looks four days ahead for a Monday. That isn't from this work.
