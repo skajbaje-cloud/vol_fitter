@@ -38,7 +38,7 @@ A fund that sells differently overrides `trade_dates` or `trade` in its own file
 
 Tight quotes make the fitter mark good smiles as failed, so its verdict doesn't decide. A monthly is used if the fit
 converged and its average (RMS) miss is at most 0.5 vol points (`COUPLED_MAX_MISS`). The Coupled tab shows each one's miss.
-**To check on live data:** QQQ's real misses, before trusting the 0.5.
+**To check on live data:** QQQ's real misses, before trusting the 0.5 (step 2 below).
 
 ## Database
 
@@ -46,13 +46,37 @@ One new table, `closes` (name, session date, close). No existing table changes.
 
 ## Going live
 
-1. `python scripts/close_probe.py` on the Workspace PC: check which LSEG field is the official close, and set `CLOSE_FIELD`
-   if it isn't `TRDPRC_1`.
-2. `python -m vol_fitter.db.init_db`: adds `closes`.
-3. Merge, build the frontend, restart the console.
-4. `python scripts/publish_excel_contract.py`: the views now read a coupled fund's own forward.
-5. Underlyings: set GPIQ's *Coupled to* to QQQ. Dividends: contribute QQQ (GPIQ is marked).
-6. Coupled: enter GPIQ's calls and `book_date`, *Get closes*, *Preview*, then *Run*.
+On the Workspace PC. *Main folder*: the one the live console runs from. `pip install -e .` points there, so `python -m
+vol_fitter...` runs the main folder's code whatever folder you are in: the table can be added only after the merge.
+Steps marked **OK** wait for the user's yes.
+
+Before the merge, in a worktree of the branch; the live database is only read:
+
+1. `python scripts/close_probe.py`, Workspace signed in. Compare its columns with official closes for GPIQ.O and QQQ.O. If
+   the match isn't `TRDPRC_1`, change `CLOSE_FIELD` in `src/vol_fitter/config.py` on the branch.
+2. QQQ's real misses: for its newest fits, list each monthly's `fit_status`, `pct_inside` and `smile_fit_rmse`, and what
+   `etf.parent.parent_months` and `usable_months` make of them. A run needs 6 usable monthlies in a row, and one more
+   if the calls run past the sixth. If good smiles are over 0.5 vol points, or bad ones under, settle
+   `COUPLED_MAX_MISS` with the user.
+3. `pytest`, with the main folder's `.env` settings in the environment. Without them the database tests are skipped, not
+   failed: check none are. `test_rate_schedule.py::test_schedule_over_http` can fail from Wednesday afternoon to Thursday
+   morning, New York time: it looks four days ahead for a Monday. That isn't from this work.
+
+Then, in the main folder, one after the other with no job running:
+
+4. **OK** Merge into `main` and push. If `git status` shows local changes (a script edited in the console), stop and ask.
+5. **OK** `python -m vol_fitter.db.init_db` adds `closes`. It should report no other change.
+6. `python frontend/toolchain.py build`
+7. **OK** `python scripts/publish_excel_contract.py`: the views read a coupled fund's own forward.
+8. **OK** Restart the console.
+
+In the console, the user:
+
+9. Underlyings: set GPIQ's *Coupled to* to QQQ. Dividends: contribute QQQ and GPIQ if either has none.
+10. Coupled: enter GPIQ's calls and `book_date`, *Get closes*, *Preview*. Check the closes, the misses and the forward
+    against the contributed one, then *Run*.
+
+To go back: revert the merge, rebuild, restart. `closes` can stay, nothing else reads it.
 
 ## Adding a fund
 
