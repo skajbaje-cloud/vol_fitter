@@ -431,9 +431,11 @@ input::placeholder { color: var(--text-muted); }
 .stats-table tr.sel-row td { background: var(--accent-dim); }
 .fwd-scroll { max-height: 420px; overflow: auto; }
 .fwd-table th.grp { text-align: right; border-bottom: none; padding-bottom: 0; color: var(--text-secondary); }
-.fwd-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.fwd-table { border-collapse: separate; border-spacing: 0; }
+.fwd-table thead { position: sticky; top: -1px; z-index: 1; }
+.fwd-table thead th { background: var(--surface); }
 .fwd-table.stats-table th, .fwd-table.stats-table td { padding-left: 6px; padding-right: 8px; }
-.fwd-table th.off, .fwd-table td.off { opacity: 0.55; }
+.fwd-table th.off { opacity: 1; } .fwd-table th.off .tip { opacity: 0.55; }
 .fwd-table th[title], .div-table th[title] { cursor: help; }
 .tip { border-bottom: 1px dotted var(--text-muted); }
 .set-to { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
