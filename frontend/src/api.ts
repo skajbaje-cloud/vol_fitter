@@ -116,8 +116,8 @@ export const api = {
   carrySchedule: (name: string, snapshot: string | null) =>
     request<CarrySchedule>(`api/carry/${enc(name)}/schedule${snapshot ? `?${new URLSearchParams({ snapshot_ts: snapshot })}` : ""}`),
   carrySnap: (name: string, snapshot: string) => request<CarrySnap>(`api/carry/${enc(name)}/snap?${new URLSearchParams({ snapshot_ts: snapshot })}`),
-  /** Dividends and repo moved to fit the snap's forwards, starting from the ones given. */
-  carryGuess: (body: { name: string; snapshot_ts: string; repo: number; dividends: Omit<CarryDiv, "basis">[] }) => post<CarryGuess>("api/carry/first-guess", body),
+  /** Dividends and repo moved to fit the snap's forwards, each held weakly to `towards`. */
+  carryGuess: (body: { name: string; snapshot_ts: string; repo: number; dividends: (Omit<CarryDiv, "basis"> & { towards: number })[] }) => post<CarryGuess>("api/carry/first-guess", body),
   carryRlhf: (name: string) => request<CarryRlhf>(`api/carry/${enc(name)}/rlhf`),
   carryVols: (body: CarryVolsIn) => post<CarryVols>("api/carry/vols", body),
   /** The starting level that fits dividends and repo already set to this snap's forwards. */

@@ -10,7 +10,7 @@ import { Seg } from "./Seg";
 
 interface Props {
   snap: CarrySnap; rows: DivRow[]; repo: number; level: number | null; guess: CarryGuess | null;
-  base: string;                   // the curve the fit started from
+  base: string;                   // the curve the fit started from, as a heading
   rlhfReason: string | null; expiry: string; setExpiry: (e: string) => void;
   children: ReactNode;            // the sliders, between the chart they move and the table of forwards
 }

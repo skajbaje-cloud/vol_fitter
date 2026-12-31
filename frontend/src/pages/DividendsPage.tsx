@@ -6,9 +6,10 @@ import { CURVE_NAMES, announcedSince, nextDate, type Curve } from "../lib/carry"
 import { fmtTs } from "../lib/format";
 import { utcDate } from "../lib/tz";
 import { useDividends } from "../lib/useDividends";
-import type { NameOut } from "../types";
+import type { NameOut, StartedFrom } from "../types";
 
 const CURVES: Curve[] = ["mark", "lseg", "forwards", "rlhf"];
+const STARTED: Record<StartedFrom, string> = { mark: "the last contribution", lseg: "LSEG's list", forwards: "the fit to forwards", rlhf: "the RLHF curve", manual: "nothing" };
 const clock = (d: Date) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** Dividends: get LSEG's list or type your own, contribute it, and check the latest contribution against the latest snap. */
@@ -37,7 +38,7 @@ export function DividendsPage({ names }: { names: NameOut[] }) {
   const table = data && schedule && (
     <div className="panel">
       <div className="names-bar"><strong>{data.name} dividends and repo</strong>
-        <span className="muted">started from {CURVE_NAMES[from]}{d.touched ? ", edited" : ""}
+        <span className="muted">started from {STARTED[from]}{d.touched ? ", edited" : ""}
           {!schedule.fetched_ts ? " · nothing from LSEG yet: get its list, or add dividends yourself" : schedule.dividends.length ? "" : " · LSEG lists no dividends, so add your own if there are any"}</span></div>
       {announced > 0 && <div className="curve-msg warn-text">LSEG has announced {announced === 1 ? "a dividend" : `${announced} dividends`} differently since you contributed. Yours {announced === 1 ? "is" : "are"} set to
         {" "}LSEG's here; contribute to use {announced === 1 ? "it" : "them"}.</div>}
@@ -69,7 +70,7 @@ export function DividendsPage({ names }: { names: NameOut[] }) {
 
       {!snap && table}
       {data && !snap && <div className="panel"><div className="muted empty">Nothing to check these against yet. {data.noCheck} You can still contribute.</div></div>}
-      {snap && <CarryCheck snap={snap} rows={rows} repo={d.repo} level={d.level} guess={guess} base={CURVE_NAMES[d.base ? "mark" : "lseg"]} rlhfReason={reason} expiry={expiry} setExpiry={setExpiry}>{table}</CarryCheck>}
+      {snap && <CarryCheck snap={snap} rows={rows} repo={d.repo} level={d.level} guess={guess} base={d.base ? "Contributed" : has.lseg ? CURVE_NAMES.lseg : "No dividends"} rlhfReason={reason} expiry={expiry} setExpiry={setExpiry}>{table}</CarryCheck>}
     </div>
   );
 }

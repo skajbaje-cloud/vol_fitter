@@ -17,7 +17,7 @@ export function ForwardTable({ rows, value, base, rlhfReason, onChange }: { rows
             <tr key={r.expiry} className={r.expiry === value ? "sel-row" : ""}>
               <td><button type="button" className="link-btn" onClick={() => onChange(r.expiry)}>{fmtDate(r.expiry)}</button></td>
               <td>{r.implied.toFixed(2)} <span className="muted">± {r.error.toFixed(2)}</span></td><td>{r.mine.toFixed(2)}</td>
-              {miss(r.mine, r.implied, r.error)}{miss(r.guess?.start, r.guess?.forward ?? r.implied, r.error)}{miss(r.guess?.model, r.guess?.forward ?? r.implied, r.error)}
+              {miss(r.mine, r.implied, r.error)}{miss(r.guess?.start, r.implied, r.error)}{miss(r.guess?.model, r.guess?.forward ?? r.implied, r.error)}
               <td className={rlhfReason ? "off" : ""}>—</td><td>{signed(100 * volGap(r.implied, r.mine, r.T), 2)}</td>
             </tr>
           ))}

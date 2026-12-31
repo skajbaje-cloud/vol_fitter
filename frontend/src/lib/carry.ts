@@ -52,17 +52,22 @@ export function startAt(curve: Curve, rows: DivRow[]): DivRow[] {
   }));
 }
 
-/** What a fit to the forwards starts from, and its answer put back on the same rows. */
-export const fitStart = (rows: DivRow[]) => rows.filter((r) => r.amount > 0);
+/** What a fit to the forwards moves, and its answer put back on the same rows. Each is held weakly to LSEG's amount, or to yours where you
+ *  set one: held to a contributed fit instead, every refit would move further from both. */
+export const fitStart = (rows: DivRow[]) => rows.filter((r) => r.amount > 0).map((r) => ({ key: r.key, ex_date: r.date, amount: r.amount, kind: r.kind, fixed: r.locked,
+  towards: r.mark?.edited && r.amount === r.mark.amount ? r.amount : r.lseg || r.amount }));
 export function withFit(rows: DivRow[], start: DivRow[], guess: CarryGuess): DivRow[] {
   const got = new Map(fitStart(start).map((r, i) => [r.key, guess.dividends[i]?.amount ?? null]));
   return rows.map((r) => ({ ...r, forwards: got.get(r.key) ?? null }));
 }
 
-/** Rows as they are saved. A dividend struck out (amount 0) is kept as such, so it doesn't come back from LSEG's schedule. */
+const moved = (r: DivRow) => !r.from || r.from.date !== r.date || r.from.amount !== r.amount;
+const asContributed = (r: DivRow) => !!r.mark && r.mark.amount === r.amount && r.mark.ex_date === r.date;
+/** Rows as they are saved. A dividend struck out (amount 0) is kept as such, so it doesn't come back from LSEG's schedule.
+ *  edited: set by the user, now or in the contribution it came from, rather than taken from a curve. */
 export const toMarked = (rows: DivRow[]): MarkedDiv[] => rows.filter((r) => r.lsegDate || r.amount > 0).map((r) => ({
   ex_date: r.date, amount: r.amount, kind: r.kind, lseg_ex_date: r.lsegDate, lseg_amount: r.lseg,
-  edited: !r.from || r.from.date !== r.date || r.from.amount !== r.amount }));
+  edited: moved(r) || (asContributed(r) && r.mark!.edited) }));
 export const paid = (rows: { date: string; amount: number }[]) => rows.filter((r) => r.amount > 0).map((r) => ({ ex_date: r.date, amount: r.amount }));
 
 /** Where a dividend typed in next to these most likely goes: one more step along, or a month out for the first. */

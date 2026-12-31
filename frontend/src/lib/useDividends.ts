@@ -38,7 +38,7 @@ export function useDividends(name: string, latest: string | null) {
       const { level } = await api.carryLevel({ ...on, dividends: paid(begin) });
       if (stale()) return;
       setLevel(level); setBusy("Fitting dividends and repo to the forwards…");
-      const g = await api.carryGuess({ ...on, dividends: fitStart(begin).map((r) => ({ ex_date: r.date, amount: r.amount, kind: r.kind, fixed: r.locked })) });
+      const g = await api.carryGuess({ ...on, dividends: fitStart(begin).map(({ key: _, ...d }) => d) });
       if (stale()) return;
       setGuess(g); setAll((a) => withFit(a, begin, g)); setRows((a) => withFit(a, begin, g));
     } catch (e) { if (!stale()) setError((e as Error).message); } finally { if (!stale()) setBusy(""); }
