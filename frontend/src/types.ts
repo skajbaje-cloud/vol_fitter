@@ -233,7 +233,9 @@ export interface CarrySchedule {
 }
 /** What dividends and repo are checked against. */
 export interface CarrySnap { name: string; snapshot_ts: string; market: CarryMarket; expiries: CarryExpiry[] }
-export interface CarryForward { expiry: string; forward: number; error: number; model: number; start: number; n_pairs: number }     // start: the dividends and repo the fit started at
+export interface CarryForward { expiry: string; forward: number; error: number; model: number; n_pairs: number }
+/** A curve on a snap: the stock level it starts from, and its forward at every expiry. */
+export interface CarryLevel { level: number; forwards: { expiry: string; model: number }[] }
 export interface CarryGuess {
   name: string; snapshot_ts: string; level: number; repo: number; repo_error: number;
   dividends: CarryDiv[]; forwards: CarryForward[];

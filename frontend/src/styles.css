@@ -432,7 +432,11 @@ input::placeholder { color: var(--text-muted); }
 .fwd-scroll { max-height: 420px; overflow: auto; }
 .fwd-table th.grp { text-align: right; border-bottom: none; padding-bottom: 0; color: var(--text-secondary); }
 .fwd-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface); }
-.fwd-table th[title] { cursor: help; }
+.fwd-table.stats-table th, .fwd-table.stats-table td { padding-left: 6px; padding-right: 8px; }
+.fwd-table th.off, .fwd-table td.off { opacity: 0.55; }
+.fwd-table th[title], .div-table th[title] { cursor: help; }
+.tip { border-bottom: 1px dotted var(--text-muted); }
+.set-to { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
 .fwd-table th[rowspan] { vertical-align: bottom; }
 .contribute { padding: 10px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .contribute-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

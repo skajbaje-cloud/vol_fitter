@@ -3,6 +3,9 @@ import type { CarryDiv, CarryGuess, CarryMark, CarryMarket, CarrySchedule, DivKi
 import { fmtDay } from "./rates";
 
 export type Curve = Exclude<StartedFrom, "manual">;
+export const CURVES: Curve[] = ["mark", "lseg", "forwards", "rlhf"];
+/** One value per curve; null: that curve isn't there. */
+export type PerCurve<T> = Record<Curve, T | null>;
 export const CURVE_NAMES: Record<StartedFrom, string> = { mark: "Last contributed", lseg: "1 LSEG", forwards: "2 Forwards", rlhf: "3 RLHF", manual: "nothing" };
 
 /** One dividend: what each curve says and what the user has set. Curves 2 and 3 never move a date. */
@@ -53,10 +56,10 @@ export function startAt(curve: Curve, rows: DivRow[]): DivRow[] {
   }));
 }
 
-/** What a fit to the forwards moves, and its answer put back on the same rows. Each is held weakly to LSEG's amount, or to yours where you
- *  set one: held to a contributed fit instead, every refit would move further from both. */
-export const fitStart = (rows: DivRow[]) => rows.filter((r) => r.amount > 0).map((r) => ({ key: r.key, ex_date: r.date, amount: r.amount, kind: r.kind, fixed: r.locked,
-  towards: r.mark?.edited && r.amount === r.mark.amount ? r.amount : r.lseg || r.mark?.lseg_amount || r.amount }));
+/** What a fit to the forwards moves, and its answer put back on the same rows. Amounts are what each is held weakly to: LSEG's, or yours where
+ *  you set one. Held to a contributed fit instead, every refit would move further from both. */
+export const fitStart = (rows: DivRow[]) => rows.filter((r) => r.amount > 0).map((r) => ({ key: r.key, ex_date: r.date, kind: r.kind, fixed: r.locked,
+  amount: r.mark?.edited && r.amount === r.mark.amount ? r.amount : r.lseg || r.mark?.lseg_amount || r.amount }));
 export function withFit(rows: DivRow[], start: DivRow[], guess: CarryGuess): DivRow[] {
   const got = new Map(fitStart(start).map((r, i) => [r.key, guess.dividends[i]?.amount ?? null]));
   return rows.map((r) => ({ ...r, forwards: got.get(r.key) ?? null }));
@@ -82,8 +85,8 @@ export function nextDate(rows: DivRow[], tradingDays: string[]): string {
 /** An amount to the nearest hundredth of a cent, which is as fine as anyone pays. */
 export const cents = (x: number) => Math.round(x * 1e4) / 1e4;
 
-/** A gap in a forward's price, in bps of the forward. */
-export const bpsOf = (gap: number, forward: number) => 1e4 * gap / forward;
+/** A gap in a forward's price, in bps of the stock price. */
+export const bpsOf = (gap: number, spot: number) => 1e4 * gap / spot;
 
 /** Call vol minus put vol at the money when the model forward is off: (implied - model) / (0.4 F sqrt(T)). Positive: calls
  *  sit above puts, so the forward is too low there and dividends before it are too big. */

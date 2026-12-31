@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { ADDED, bpText, crossesExpiry, fmtAmount, fmtDate, weekday, type DivRow } from "../lib/carry";
+import { ADDED, CURVES, bpText, crossesExpiry, fmtAmount, fmtDate, weekday, type Curve, type DivRow, type PerCurve } from "../lib/carry";
+import { CURVE_HELP, HELP } from "../lib/carryHelp";
 import { DateInput } from "./DateInput";
+import { heading } from "./ForwardTable";
 import { NumInput } from "./NumInput";
 import { TickSlider } from "./TickSlider";
 
@@ -11,26 +13,29 @@ const OPEN = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke=
 
 interface Props {
   rows: DivRow[]; tradingDays: string[]; expiries: string[];
-  contributed: number | null;     // its repo; null: nothing contributed, so no column for it
-  repo: number; start: number; guessRepo: number | null; guessRepoError: number | null;
-  rlhfReason: string | null;      // why curve 3 has nothing to show
+  repo: number; repos: PerCurve<number>; repoError: number | null;       // yours, each curve's, and how well the forwards pin theirs down
+  start: number;                  // the discounting spread
+  why: Record<Curve, string>;     // for a curve that isn't there
   onRow: (key: string, patch: Partial<DivRow>) => void; onRemove: (key: string) => void; onAdd: () => void; onRepo: (repo: number) => void;
 }
 
 /** Each dividend under the curves, with yours on sliders; repo is the last row. Dividends no option sees yet are folded away. */
-export function DividendTable({ rows, tradingDays, expiries, contributed, repo, start, guessRepo, guessRepoError, rlhfReason, onRow, onRemove, onAdd, onRepo }: Props) {
+export function DividendTable({ rows, tradingDays, expiries, repo, repos, repoError, start, why, onRow, onRemove, onAdd, onRepo }: Props) {
   const last = tradingDays.length - 1;
   const indexOf = (day: string) => { const i = tradingDays.findIndex((d) => d >= day); return i < 0 ? last : i; };
   const ends = expiries.map((e) => ({ e, at: (tradingDays[indexOf(e)] === e ? indexOf(e) : indexOf(e) - 1) + 0.5 }));     // a dividend past this mark goes ex after e
   const [all, setAll] = useState(false);
   const end = expiries[expiries.length - 1] ?? tradingDays[Math.min(YEAR, last)], later = rows.filter((r) => r.date > end && r.kind !== "manual");
   const shown = all ? rows : rows.filter((r) => !later.includes(r) || (r.from && (r.from.amount !== r.amount || r.from.date !== r.date)));
-  const off = rlhfReason ? { className: "off", title: rlhfReason } : {};
+  const says = (r: DivRow): PerCurve<number> => ({ mark: r.mark?.amount ?? null, lseg: r.lseg, forwards: r.forwards, rlhf: r.rlhf });
+  const off = (c: Curve) => (repos[c] == null ? "off" : undefined);
 
   return (
     <div className="table-scroll">
       <table className="data-table div-table">
-        <thead><tr><th>Ex-date</th>{contributed != null && <th>Contributed</th>}<th>1 LSEG</th><th>2 Forwards</th><th {...off}>3 RLHF{rlhfReason && <small><br />not ready</small>}</th><th>Your amount</th><th>Your date</th><th aria-label="Lock" /></tr></thead>
+        <thead><tr><th title={HELP.exDate}><span className="tip">Ex-date</span></th>
+          {CURVES.map((c) => <th key={c} className={off(c)} title={`${repos[c] == null ? `${why[c]}\n\n` : ""}${CURVE_HELP[c]}`}><span className="tip">{heading(c)}</span>{c === "rlhf" && repos[c] == null && <small><br />not ready</small>}</th>)}
+          <th title={HELP.amount}><span className="tip">Your amount</span></th><th title={HELP.date}><span className="tip">Your date</span></th><th aria-label="Lock" /></tr></thead>
         <tbody>
           {shown.map((r) => {
             const base = Math.max(r.lseg ?? 0, r.mark?.amount ?? 0, r.forwards ?? 0, r.lsegDate ? 0 : r.amount, 0.005), max = Math.max(2 * base, r.amount);
@@ -40,7 +45,7 @@ export function DividendTable({ rows, tradingDays, expiries, contributed, repo, 
               <tr key={r.key} className={r.locked ? "locked" : ""}>
                 <td title={r.basis}>{r.lsegDate ? <>{fmtDate(r.lsegDate)}<div className="sub">{r.kind === "announced" ? "announced" : r.basis.replace(/^date /, "").replace(/, (latest amount|amount paid).*/, "")}</div></>
                   : r.basis === ADDED || !r.mark ? <span className="muted">{ADDED}</span> : <>{fmtDate(r.mark.lseg_ex_date ?? r.mark.ex_date)}<div className="sub">{r.basis}</div></>}</td>
-                {contributed != null && <td>{fmtAmount(r.mark?.amount ?? null)}</td>}<td>{fmtAmount(r.lseg)}</td><td>{fmtAmount(r.forwards)}</td><td {...off}>{fmtAmount(r.rlhf)}</td>
+                {CURVES.map((c) => <td key={c} className={off(c)}>{fmtAmount(says(r)[c])}</td>)}
                 <td><div className="slide">
                   <NumInput label={`Amount, ${what}`} value={r.amount} digits={4} min={0} disabled={r.locked} onChange={(amount) => onRow(r.key, { amount })} />
                   <TickSlider label={`Amount, ${what}`} value={r.amount} min={0} max={max} step={max < 5 ? 0.001 : 0.01} disabled={r.locked}
@@ -62,7 +67,7 @@ export function DividendTable({ rows, tradingDays, expiries, contributed, repo, 
           })}
           <tr className="repo-row">
             <td>Repo<div className="sub">over the curve</div></td>
-            {contributed != null && <td>{bpText(contributed)}</td>}<td>{bpText(start)}</td><td>{guessRepo == null ? "—" : <>{bpText(guessRepo)}{guessRepoError != null && <span className="muted"> ± {(1e4 * guessRepoError).toFixed(0)}</span>}</>}</td><td {...off}>—</td>
+            {CURVES.map((c) => <td key={c} className={off(c)}>{repos[c] == null ? "—" : bpText(repos[c]!)}{c === "forwards" && repoError != null && <span className="muted"> ± {(1e4 * repoError).toFixed(0)}</span>}</td>)}
             <td colSpan={2}><div className="slide">
               <NumInput label="Repo in bp" value={1e4 * repo} digits={0} min={-10000} max={10000} onChange={(v) => onRepo(v / 1e4)} /><span className="muted">bp</span>
               <TickSlider label="Repo in bp" value={Math.round(1e4 * repo)} min={Math.min(-200, Math.floor(1e4 * repo))} max={Math.max(200, Math.ceil(1e4 * repo))} step={1}

@@ -2,7 +2,7 @@ import type {
   DynamicsMark, DynamicsRow, ExpiryFit, FitCoverage, FitMode, JobOut, NameIn, NameOut, NamePatch, ParamHistoryRow, ScheduleItemIn, ScheduleOut, SchedulerStatus,
   GpiqSurface, ReportOut, SmileOut, SplineExpiry, CoupledName, CoupledRunMode, CoupledSurface, StrategyScript,
   DivRepoForward, DivRepoKind, DivRepoVersion, DivRepoVersionIn, ForwardSource,
-  CarryDiv, CarryGuess, CarryMark, CarryMarkIn, CarryRlhf, CarrySchedule, CarrySnap, CarryVols, CarryVolsIn, DivFetch,
+  CarryDiv, CarryGuess, CarryLevel, CarryMark, CarryMarkIn, CarryRlhf, CarrySchedule, CarrySnap, CarryVols, CarryVolsIn, DivFetch,
   BoxOut, RateCurve, RateCurveIn, RateScheduleRow, RateSnap, SpreadMark, SpreadPoint, RateSnapDetail,
 } from "./types";
 
@@ -116,12 +116,12 @@ export const api = {
   carrySchedule: (name: string, snapshot: string | null) =>
     request<CarrySchedule>(`api/carry/${enc(name)}/schedule${snapshot ? `?${new URLSearchParams({ snapshot_ts: snapshot })}` : ""}`),
   carrySnap: (name: string, snapshot: string) => request<CarrySnap>(`api/carry/${enc(name)}/snap?${new URLSearchParams({ snapshot_ts: snapshot })}`),
-  /** Dividends and repo moved to fit the snap's forwards, each held weakly to `towards`. */
-  carryGuess: (body: { name: string; snapshot_ts: string; repo: number; dividends: (Omit<CarryDiv, "basis"> & { towards: number })[] }) => post<CarryGuess>("api/carry/first-guess", body),
+  /** Dividends and repo moved to fit the snap's forwards, each held weakly to the amount given. */
+  carryGuess: (body: { name: string; snapshot_ts: string; dividends: Omit<CarryDiv, "basis">[] }) => post<CarryGuess>("api/carry/first-guess", body),
   carryRlhf: (name: string) => request<CarryRlhf>(`api/carry/${enc(name)}/rlhf`),
   carryVols: (body: CarryVolsIn) => post<CarryVols>("api/carry/vols", body),
   /** The starting level that fits dividends and repo already set to this snap's forwards. */
-  carryLevel: (body: { name: string; snapshot_ts: string; repo: number; dividends: { ex_date: string; amount: number }[] }) => post<{ level: number }>("api/carry/level", body),
+  carryLevel: (body: { name: string; snapshot_ts: string; repo: number; dividends: { ex_date: string; amount: number }[] }) => post<CarryLevel>("api/carry/level", body),
   /** The latest first. */
   carryMarks: (name: string) => request<CarryMark[]>(`api/carry/${enc(name)}/marks`),
   contributeCarry: (name: string, m: CarryMarkIn) => post<{ mark_id: number; warning: string | null; marks: CarryMark[] }>(`api/carry/${enc(name)}/marks`, m),
