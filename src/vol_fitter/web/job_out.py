@@ -34,6 +34,9 @@ def job_out(job: Job, registered: set[str] | None = None) -> JobOut:
     elif job.kind == "rates":
         out.rates = RateRunOut(**{k: getattr(r, k) for k in RateRunOut.model_fields})
         out.duration_sec = r.duration_sec
+    elif job.kind == "closes":
+        out.closes_missing = r.missing
+        out.duration_sec = r.duration_sec
     return out
 
 

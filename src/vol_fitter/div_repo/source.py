@@ -1,9 +1,10 @@
-"""Put a snapshot on the forward a fit or a view asks for: implied (as stored), div repo (built here) or American.
+"""Put a snapshot on the forward a fit or a view asks for: implied (as stored), div repo (built here), American or marked.
 
 The stored quotes keep their implied-forward IVs. On div repo, every expiry's forward and discount factor are
 rebuilt from the snapshot's own spot and the div repo in force on its date, and the quotes' IVs and deltas are
 recomputed from them; nothing is written back. American does the same from vol_fitter.american: forwards with early
-exercise taken out, and vols from the tree.
+exercise taken out, and vols from the tree. Marked is a coupled ETF's: the forward its run stored with the surface, from
+the dividends and repo contributed for it.
 """
 from __future__ import annotations
 
@@ -83,6 +84,9 @@ def on_forward(repo: VolFitterRepository, rec: NameRecord, snapshot_ts: datetime
         return quotes, mats, None
     if source == "american":
         return *on_american(repo, rec, snapshot_ts, quotes, mats), None
+    if source == "marked":
+        mats = mats.assign(forward=mats["fit_forward"], discount_factor=mats["fit_discount_factor"])
+        return reprice(quotes, mats), mats, None
     snap = repo.fetch_snapshot(rec.name_id, snapshot_ts) or {}
     spot = snap.get("spot")
     if spot is None or not np.isfinite(spot):

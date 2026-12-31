@@ -42,7 +42,7 @@ def views(repo):
     repo.save_rate_snap(curve, _snap(datetime(2026, 12, 24, 6), date(2026, 12, 23), (0.041, 0.046, 0.051)))
     repo.save_spread_mark(SpreadMark("INR", "OCC", datetime(2026, 12, 24, 13), SPREAD))
     ids = {n: repo.get_or_create_name_id(NameRecord(name=n, chain_ric=f"0#{n}", currency=c, timezone=z)) for n, c, z in
-           (("XLM1", "INR", "Asia/Kolkata"), ("XLM2", "INR", "Asia/Kolkata"), ("XLC1", "INR", "Asia/Kolkata"), ("XLA1", "AUD", "Australia/Sydney"), ("XLA2", "AUD", "Australia/Sydney"))}
+           (("XLM1", "INR", "Asia/Kolkata"), ("XLM2", "INR", "Asia/Kolkata"), ("XLC1", "INR", "Asia/Kolkata"), ("XLG1", "INR", "Asia/Kolkata"), ("XLA1", "AUD", "Australia/Sydney"), ("XLA2", "AUD", "Australia/Sydney"))}
     for n, ts in ((n, ts) for n in ids for ts in (EARLY, LATE)):
         repo.upsert_snapshot(SnapshotRecord(ids[n], ts, spot=SPOT))
     near, far = (NEAR - LATE.date()).days / 365, (FAR - LATE.date()).days / 365
@@ -56,6 +56,12 @@ def views(repo):
         _fit(ids["XLM1"], EARLY, NEAR, 101.0, 1.02), _fit(ids["XLM1"], LATE, NEAR, 101.5, 1.02), _fit(ids["XLM1"], LATE, FAR, 105.0, 0.5, "failed"),
         _fit(ids["XLM2"], LATE, NEAR, 90.0, 1.1, "failed", (100.8, 0.99)), _fit(ids["XLM2"], LATE, FAR, 90.0, 1.1, "ok", (106.0, 0.93)),
         _fit(ids["XLA1"], LATE, FAR, 104.0, 0.94), _fit(ids["XLA2"], LATE, FAR, 103.0, 0.92), _fit(ids["XLA2"], LATE, NEAR, 101.0, 1.3)]))
+    # A coupled ETF stored at the close, on dividends contributed after it; its older surfaces, in the parent's units, stay out.
+    for ts in (EARLY, LATE):
+        repo.upsert_snapshot(SnapshotRecord(ids["XLG1"], ts, spot=52.0, status="coupled"))
+    repo.save_carry_mark(CarryMark(ids["XLG1"], LATE + pd.Timedelta(days=1), REPO, "manual", (MarkedDiv(DIVS[0][0], 0.4, "manual", None, None, True),)))
+    repo.upsert_maturity_params(pd.DataFrame([_fit(ids["XLG1"], EARLY, NEAR, 27000.0, 0.99),
+                                              {**_fit(ids["XLG1"], LATE, NEAR, 90.0, 1.1, "ok", (52.1, 0.988)), "forward_source": "marked"}]))
     create_views(repo.engine)
     with repo.engine.connect() as conn:
         out = {k: pd.read_sql(text(f"SELECT * FROM {k}"), conn) for k in ("xl_fits", "xl_rates", "xl_repos", "xl_divs")}
@@ -131,3 +137,9 @@ def test_contributed_dividends_come_with_net_repos(views):
 def test_american_fits_anchor_on_the_level_their_options_imply(views):
     px = views["xl_fits"].query("name == 'XLC1'").groupby("snapshot_ts").anchor_px.first()
     assert px[EARLY] == SPOT and px[LATE] == pytest.approx(LEVEL, rel=2e-4)                             # not the lagging spot of 100
+
+
+def test_a_coupled_etf_gives_its_marked_forward(views):
+    rows = views["xl_fits"].query("name == 'XLG1'")
+    assert rows.snapshot_ts.tolist() == [LATE] and (rows.anchor_px.iloc[0], rows.f_snap.iloc[0], rows.df_snap.iloc[0]) == (52.0, 52.1, 0.988)
+    assert _forward(views, "XLG1", LATE, NEAR) == pytest.approx(52.1, abs=1e-7)

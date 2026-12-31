@@ -112,7 +112,7 @@ maturity_params = Table(
     Column("kappa_put", DOUBLE),
     Column("smile_w", DOUBLE),                 # sigmoid width the smile was fitted with (NULL = 0, kinked model)
     Column("smile_fit_rmse", DOUBLE),          # RMS(model - mid) over two-sided quotes, vol units
-    Column("smile_quality_flag", String(8)),   # ok | failed | miss (some model_miss quotes)
+    Column("smile_quality_flag", String(8)),   # ok | miss (some model_miss quotes) | failed | unsolved (no convergence)
     Column("fit_status", String(16)),
     Column("fit_objective", DOUBLE),
     Column("n_fit_quotes", Integer),
@@ -121,8 +121,8 @@ maturity_params = Table(
     Column("refit", Boolean),
     Column("anchor_snapshot_ts", DateTime),    # previous fit used as anchor/warm start (NULL = none)
     Column("anchor_lambda", DOUBLE),           # lambda after any guard back-off
-    Column("fit_method", String(16)),          # joint | independent
-    Column("forward_source", String(16)),      # forward the fit was made on: NULL = implied | "div_repo" | "american"
+    Column("fit_method", String(16)),          # joint | independent | coupled
+    Column("forward_source", String(16)),      # forward the fit was made on: NULL = implied | "div_repo" | "american" | "marked"
     Column("fit_forward", DOUBLE),             # that forward and discount factor when the source isn't implied; the
     Column("fit_discount_factor", DOUBLE),     # smile is written on them (NULL = forward / discount_factor above)
     Column("fit_ts", DateTime),

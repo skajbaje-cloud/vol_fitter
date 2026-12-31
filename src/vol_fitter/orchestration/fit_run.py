@@ -22,6 +22,7 @@ import pandas as pd
 
 from vol_fitter import config
 from vol_fitter.bidask_fit import BidAskFitter, FitConfig, FitResult, QuoteClass
+from vol_fitter.db.fit_queries import UNSOLVED
 from vol_fitter.db.repository import VolFitterRepository
 from vol_fitter.american.models import AmericanError
 from vol_fitter.div_repo.source import check_source, fit_source, on_forward
@@ -164,11 +165,12 @@ def _run_each(repo: VolFitterRepository, underlying: str, stamps: list[datetime]
 
 
 def run_fit_job(repo: VolFitterRepository, underlying: str, mode: str,
-                snapshot_ts: str | datetime | None = None, anchor: bool = True) -> list[FitRunResult]:
+                snapshot_ts: str | datetime | None = None, anchor: bool = True,
+                parent_ts: str | datetime | None = None) -> list[FitRunResult]:
     """Entry point for the web fit queue. mode: "latest" | "unfitted" | "all" | "snapshot" (needs snapshot_ts).
 
-    A coupled name (parent_name set) is modelled from its parent instead (orchestration.coupled_run), which also takes
-    mode "preview"."""
+    A coupled name (parent_name set) is modelled from its parent instead (orchestration.coupled_run): always
+    from the last close, on the parent fit parent_ts (None: its newest). It also takes mode "preview"."""
     if mode not in ("latest", "unfitted", "all", "snapshot", "preview"):
         raise ValueError(f"unknown fit mode '{mode}'")
     if mode == "snapshot" and snapshot_ts is None:
@@ -176,7 +178,7 @@ def run_fit_job(repo: VolFitterRepository, underlying: str, mode: str,
     rec = repo.get_name(underlying)
     if rec is not None and rec.parent_name:
         from vol_fitter.orchestration.coupled_run import run_coupled_job
-        return run_coupled_job(repo, underlying, mode, snapshot_ts)
+        return run_coupled_job(repo, underlying, mode, parent_ts)
     if mode == "preview":
         raise ValueError("mode 'preview' is for coupled names only")
     if mode == "unfitted":
@@ -210,7 +212,8 @@ def _maturity_row(name_id, snapshot_ts, expiry, grp, res: FitResult, s: ExpiryFi
     two = grp["bid_iv"].notna() & grp["ask_iv"].notna() & ~res.quotes["excluded"]
     mid = 0.5 * (grp["bid_iv"] + grp["ask_iv"])
     rmse = float(np.sqrt(np.mean((res.quotes.loc[two, "model_iv"] - mid[two]) ** 2))) if two.any() else None
-    flag = "failed" if s.status != "ok" else ("miss" if s.n_model_miss else "ok")
+    unsolved = any(f.startswith("optimizer failed") for f in s.flags)
+    flag = UNSOLVED if unsolved else "failed" if s.status != "ok" else ("miss" if s.n_model_miss else "ok")
     p = SmileParams.from_vector(res.p)
     return {
         "name_id": name_id, "snapshot_ts": snapshot_ts, "expiry_date": expiry,

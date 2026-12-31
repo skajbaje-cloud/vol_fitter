@@ -1,19 +1,16 @@
-"""Fit a coupled name: its surface modelled from its parent's latest fit by its strategy script.
+"""Fit a coupled ETF: its surface modelled from a parent's fit by its strategy script, starting from the last close.
 
-1. The parent's newest snapshot with ok fits (or the one asked for): its fitted monthlies, and its carry -- from its
-   marked discount curve, repo and dividends if it was fitted on its div repo forward, else from the monthlies.
-2. A dry run of the strategy gives its dates -> the grid; the monthlies up to the first one at or past its end.
-3. Coupling run A on those monthlies (cached per snapshot), NIG sub-stepped grid paths, conditional call tables.
+1. The inputs (coupled_inputs): the last close both names have, the parent fit asked for (its newest if none), the
+   script's calls and rule, and each name's contributed dividends and repo. Anything missing stops the run.
+2. The parent's monthly smiles, as fitted, put on its close: forwards from its dividends and repo, time from that day.
+3. Coupling run A on those monthlies (cached), NIG sub-stepped paths through every date the fund needs, conditional
+   call tables.
 4. The strategy on every path -> NAV at the surface dates (the parent's first N monthlies) -> implied vols ->
    vol_fitter's smile fitted to them.
-5. Stored as the coupled name's fit (maturity_params, fit_method "coupled"), and out/coupled/<name>/<snapshot>/ for the
-   console (surface.json, the script as run). A preview writes the files only. Where it is stored follows the coupled
-   name's forward_source:
-   - implied: at the parent's snapshot_ts, with a snapshots row of its own (spot = NAV0, status "coupled").
-   - div_repo: at the coupled name's own snapshot (its latest, or the one asked for), from the parent's newest fit
-     taken at or before it. Only the smile columns are written there; the snapshot's spot, quotes and implied forwards
-     stay as snapped, and views and fits build its forward from the div repo. The fund pays its own marked dividends
-     (ex after that snapshot), in its price there.
+5. Stored as the fund's fit (maturity_params, fit_method "coupled") on its own newest snapshot of the close's day, so
+   its quotes and the surface line up; with no snapshot that day, at the close. The forward stored with each expiry is
+   the fund's own, from its dividends and repo at that snapshot's spot (forward_source "marked"). The run's files go to
+   out/coupled/<name>/<close>_<parent fit>/ for the console. A preview writes the files only.
 """
 from __future__ import annotations
 
@@ -22,6 +19,7 @@ import pickle
 import shutil
 import time
 from datetime import datetime
+from datetime import time as clock_time
 
 import numpy as np
 import pandas as pd
@@ -31,193 +29,139 @@ from vol_fitter.coupling import CouplingConfig, calibrate, marginal_from_smile
 from vol_fitter.coupling.models import CouplingError
 from vol_fitter.db.models import SnapshotRecord
 from vol_fitter.db.repository import VolFitterRepository
-from vol_fitter.div_repo.source import check_source, load_div_repo
-from vol_fitter.etf.book import dates_needed, run_strategy
+from vol_fitter.etf.book import run_strategy
 from vol_fitter.etf.coupled_report import surface_json
-from vol_fitter.etf.grid import Carry
 from vol_fitter.etf.nav import Fund
-from vol_fitter.etf.parent import ParentFit, latest_fitted_ts, load_parent, preceding_session
+from vol_fitter.etf.parent import preceding_session
 from vol_fitter.etf.paths import ForwardSim, MonthLaws, schedule, simulate
-from vol_fitter.etf.strategy import Strategy, load_strategy, safe_name, script_path
+from vol_fitter.etf.strategy import safe_name, script_path
 from vol_fitter.logging_setup import get_logger
-from vol_fitter.orchestration.models import ExpiryFitSummary, FitRunResult
+from vol_fitter.orchestration.coupled_inputs import coupled_inputs
+from vol_fitter.orchestration.models import CoupledInputs, ExpiryFitSummary, FitRunResult
 from vol_fitter.orchestration.snapshot_run import UnregisteredNameError
-from vol_fitter.pricing.business_time import calendar_code, sessions_between, sessions_per_year, year_fraction
+from vol_fitter.pricing.business_time import calendar_code, sessions_between, sessions_per_year
+from vol_fitter.rates.settle import NEW_YORK, from_market, to_market
 
 logger = get_logger(__name__)
 
 LAM = 0.35                           # coupling run A's memory decay
+MODES = ("unfitted", "latest", "all", "preview")
 
 
 def out_root():
     return config.OUT_DIR / "coupled"
 
 
-def run_dir(name: str, snapshot_ts: datetime, preview: bool):
-    return out_root() / safe_name(name) / f"{snapshot_ts:%Y%m%d_%H%M%S}{'_preview' if preview else ''}"
+def run_dir(x: CoupledInputs, preview: bool):
+    return out_root() / safe_name(x.rec.name) / f"{x.close_date:%Y%m%d}_{x.parent_ts:%Y%m%d_%H%M%S}{'_preview' if preview else ''}"
 
 
-def _chain(parent: ParentFit, fits, monthly, cfg: CouplingConfig):
-    """Calibrated once per set of monthlies: the key hashes what goes in, so a refit of the same snapshot (another
-    forward, new params) calibrates afresh."""
-    key = hashlib.sha1(repr([(f.expiry, f.T, f.forward, f.params, f.w) for f in fits]).encode()).hexdigest()[:10]
-    cache = (out_root() / "_chains" /
-             f"{safe_name(parent.name)}_{parent.snapshot_ts:%Y%m%d_%H%M%S}_{len(monthly)}m_{cfg.n_paths}_{key}.pkl")
+def _chain(x: CoupledInputs, monthly, cfg: CouplingConfig):
+    """Calibrated once per set of monthlies, so funds with the same parent share it: the key hashes all that goes in."""
+    key = hashlib.sha1(repr([(f.expiry, f.T, f.forward, f.params, f.w) for f in x.fits]).encode()).hexdigest()[:10]
+    cache = out_root() / "_chains" / f"{safe_name(x.parent.name)}_{x.close_date:%Y%m%d}_{len(monthly)}m_{cfg.n_paths}_{key}.pkl"
     if cache.is_file():
         return pickle.loads(cache.read_bytes())
     t0 = time.time()
     res = calibrate(monthly, cfg)
-    logger.info("coupling chain for %s, %d monthlies: %.0fs", parent.name, len(monthly), time.time() - t0)
+    logger.info("coupling chain for %s, %d monthlies: %.0fs", x.parent.name, len(monthly), time.time() - t0)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(pickle.dumps(res))
     return res
 
 
-def parent_carry(parent: ParentFit) -> Carry:
-    if parent.div_repo is not None:
-        return Carry.from_div_repo(parent.div_repo, parent.spot, parent.fits[-1].expiry)
-    return Carry.of(parent.asof, parent.spot, parent.fits)
-
-
-def model_surface(strategy: Strategy, parent: ParentFit, distributions=(), price: float | None = None):
-    """Everything but the writing: (strategy run, grid dates, their business T, parent paths, carry, the monthlies'
-    marginals, coupling config). distributions: (ex-date, cash per share) the fund pays, in its price `price`."""
-    if len(parent.fits) < strategy.surface_expiries:
-        raise CouplingError(f"{parent.name} has {len(parent.fits)} fitted monthlies, the strategy reads "
-                            f"{strategy.surface_expiries}")
-    session = preceding_session(parent.timezone)
-    surface = [f.expiry for f in parent.fits[:strategy.surface_expiries]]
-    carry = parent_carry(parent)
-    trades, nodes = dates_needed(strategy, carry, surface, session, distributions)
-    past = [i for i, f in enumerate(parent.fits) if f.expiry >= nodes[-1]]
-    if not past:
-        raise CouplingError(f"the strategy needs dates to {nodes[-1]}, past {parent.name}'s last fitted monthly")
-    fits = parent.fits[:past[0] + 1]
-    cfg = CouplingConfig(n_paths=strategy.n_paths, lam=LAM)
-    code = calendar_code(parent.timezone)
-    month_s = [int(x) for x in sessions_between(code, parent.asof, [f.expiry for f in fits])]
-    node_s = [int(x) for x in sessions_between(code, parent.asof, nodes)]
-    T = np.array(node_s) / sessions_per_year(code)
+def model_surface(x: CoupledInputs):
+    """(strategy run, the nodes' business T, parent paths, the monthlies' marginals, coupling config)."""
+    cfg = CouplingConfig(n_paths=x.strategy.n_paths, lam=LAM)
+    code = calendar_code(x.parent.timezone)
+    month_s = [int(n) for n in sessions_between(code, x.close_date, [f.expiry for f in x.fits])]
+    node_s = [int(n) for n in sessions_between(code, x.close_date, x.nodes)]
     pieces = schedule(month_s, node_s)
-    monthly = [marginal_from_smile(f.params, f.T, f.forward, f.w, f.expiry, cfg) for f in fits]
-    chain = _chain(parent, fits, monthly, cfg)
+    monthly = [marginal_from_smile(f.params, f.T, f.forward, f.w, f.expiry, cfg) for f in x.fits]
+    chain = _chain(x, monthly, cfg)
     laws = MonthLaws(chain.steps, chain.shape, chain.shape_loc[1], chain.lam)
-    paths = simulate(pieces, laws, len(nodes), cfg.n_paths, seed=cfg.seed + 1)
+    paths = simulate(pieces, laws, len(x.nodes), cfg.n_paths, seed=cfg.seed + 1)
     t0 = time.time()
-    run = run_strategy(strategy, Fund(nodes, paths, carry, ForwardSim(pieces, laws)), carry, trades, surface, session,
-                       distributions, price)
-    logger.info("strategy on %d paths, %d nodes: %.0fs", cfg.n_paths, len(nodes), time.time() - t0)
-    return run, nodes, T, paths, carry, monthly, cfg
+    run = run_strategy(x.strategy, Fund(x.nodes, paths, x.parent_carry, ForwardSim(pieces, laws)), x.parent_carry, x.trades,
+                       x.surface, preceding_session(x.parent.timezone), x.fund_carry.divs, x.fund_close)
+    logger.info("strategy on %d paths, %d nodes: %.0fs", cfg.n_paths, len(x.nodes), time.time() - t0)
+    return run, np.array(node_s) / sessions_per_year(code), paths, monthly, cfg
 
 
-def run_coupled(repo: VolFitterRepository, name: str, snapshot_ts: datetime | None = None,
-                write: bool = True) -> FitRunResult:
+def run_coupled(repo: VolFitterRepository, name: str, parent_ts: datetime | None = None, write: bool = True) -> FitRunResult:
+    """parent_ts: the parent fit to couple to (None: its newest)."""
     t0 = time.time()
     rec = repo.get_name(name)
     if rec is None:
         raise UnregisteredNameError(f"'{name}' isn't registered")
-    if not rec.parent_name:
-        raise CouplingError(f"{name} isn't coupled to a parent")
-    path = script_path(name, config.STRATEGY_DIR)
-    strategy = load_strategy(path)
-    target = own_snapshot(repo, rec, snapshot_ts) if on_div_repo(rec) else None
-    if target is None:
-        parent = load_parent(repo, rec.parent_name, snapshot_ts)
-    else:
-        parent_rec = repo.get_name(rec.parent_name)
-        parent = load_parent(repo, rec.parent_name, latest_fitted_ts(repo, parent_rec.name_id, at_or_before=target))
-    on = None if target is None else _on(repo, rec, target)
-    divs = [] if on is None else [(d.ex_date, d.amount) for d in on["dr"].divs if d.ex_date > target.date()]
-    run, nodes, T, paths, carry, monthly, cfg = model_surface(strategy, parent, divs, None if on is None else on["spot"])
-    ts = target or parent.snapshot_ts
-    out = run_dir(name, ts, preview=not write)
+    x = coupled_inputs(repo, rec, parent_ts)
+    if x.holds:
+        raise CouplingError(f"{name} is on hold: " + "; ".join(x.holds))
+    run, T, paths, monthly, cfg = model_surface(x)
+    snapshot_ts, spot = stored_at(repo, x)
+    doc, rows = surface_json(x, run, T, paths, monthly, cfg, written=write, stored_ts=snapshot_ts)
+    out = run_dir(x, preview=not write)
     out.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(path, out / "strategy.py")
-    doc, rows = surface_json(name, strategy, parent, run, nodes, T, paths, carry, monthly, cfg, written=write, on=on)
+    shutil.copyfile(script_path(name, config.STRATEGY_DIR), out / "strategy.py")
     (out / "surface.json").write_text(doc, encoding="utf-8")
     pd.DataFrame(run.log).to_csv(out / "trade_log.csv", index=False)
-    if write and target is None:
-        _store(repo, rec.name_id, parent.snapshot_ts, rows, run.nav0 * run.scale)
-    elif write:
-        _store_on_own(repo, rec, target, rows)
+    if write:
+        _store(repo, x, snapshot_ts, spot, rows)
     summaries = [ExpiryFitSummary(expiry_date=r["expiry_date"], status="ok",
                                   params=(r["sigma_atm"], r["skew"], r["kappa_put"], r["kappa_call"]),
                                   n_quotes=0, pct_inside=None, n_outliers=0, n_model_miss=0, anchor_snapshot_ts=None,
                                   anchor_lambda=0.0, flags=["coupled"]) for r in rows]
-    logger.info("%s coupled to %s @ %s: %d expiries%s, %.0fs", name, parent.name, parent.snapshot_ts, len(rows),
-                "" if write else " (preview)", time.time() - t0)
-    return FitRunResult(name=name, snapshot_ts=ts, expiries=summaries, n_quotes=0, duration_sec=time.time() - t0)
+    logger.info("%s from the %s close, coupled to %s @ %s: %d expiries%s, %.0fs", name, x.close_date, x.parent.name,
+                x.parent_ts, len(rows), "" if write else " (preview)", time.time() - t0)
+    return FitRunResult(name=name, snapshot_ts=snapshot_ts, expiries=summaries, n_quotes=0, duration_sec=time.time() - t0)
 
 
-def on_div_repo(rec) -> bool:
-    return check_source(rec.forward_source) == "div_repo"
+def stored_at(repo: VolFitterRepository, x: CoupledInputs) -> tuple[datetime, float]:
+    """(timestamp, spot) the surface is stored at: the fund's newest snapshot of the close's day, else the close."""
+    zone = x.rec.timezone or NEW_YORK
+    for ts in repo.list_snapshot_timestamps(x.rec.name_id):              # newest first
+        day = to_market(ts, zone).date()
+        if day < x.close_date:
+            break
+        snap = repo.fetch_snapshot(x.rec.name_id, ts) or {}
+        if day == x.close_date and snap.get("status") != "coupled" and snap.get("spot"):
+            return pd.Timestamp(ts).to_pydatetime(), float(snap["spot"])
+    return from_market(datetime.combine(x.close_date, clock_time.fromisoformat(config.CLOSE_TIME)), zone), x.fund_close
 
 
-def own_snapshot(repo: VolFitterRepository, rec, snapshot_ts: datetime | None) -> datetime:
-    """The coupled name's own snapshot a div repo run lands on: the one asked for, else its latest."""
-    if snapshot_ts is not None:
-        if repo.fetch_snapshot(rec.name_id, snapshot_ts) is None:
-            raise CouplingError(f"{rec.name} has no snapshot at {snapshot_ts}")
-        return pd.Timestamp(snapshot_ts).to_pydatetime()
-    for ts in repo.list_snapshot_timestamps(rec.name_id):       # newest first; skip the surfaces of implied runs
-        if (repo.fetch_snapshot(rec.name_id, ts) or {}).get("status") != "coupled":
-            return pd.Timestamp(ts).to_pydatetime()
-    raise CouplingError(f"{rec.name} is on its div repo forward but has no snapshot yet: snapshot it first")
-
-
-def _on(repo: VolFitterRepository, rec, target: datetime) -> dict:
-    """The own snapshot's spot and div repo forwards (raises if its div repo is missing)."""
-    spot = (repo.fetch_snapshot(rec.name_id, target) or {}).get("spot")
-    if spot is None:
-        raise CouplingError(f"{rec.name} @ {target} has no spot")
-    dr = load_div_repo(repo, rec, target.date())
-    return {"snapshot_ts": target, "spot": float(spot), "dr": dr,
-            "div_repo_forward": lambda d: float(dr.forward(float(spot), [d])[0])}
-
-
-def _store_on_own(repo: VolFitterRepository, rec, ts: datetime, rows: list[dict]) -> None:
-    """Smile columns only, at the coupled name's own snapshot; T from that snapshot's date."""
-    T = year_fraction(ts.date(), [r["expiry_date"] for r in rows], rec.timezone)
-    fit_ts = datetime.now().replace(microsecond=0)
-    keep = ("expiry_date", "sigma_atm", "skew", "kappa_put", "kappa_call", "smile_w", "smile_fit_rmse")
-    repo.upsert_maturity_params(pd.DataFrame([{**{k: r[k] for k in keep}, "T": float(t), "name_id": rec.name_id,
-                                               "snapshot_ts": ts, "fit_ts": fit_ts, "fit_status": "ok",
-                                               "smile_quality_flag": "ok", "fit_method": "coupled",
-                                               "forward_source": "div_repo"} for r, t in zip(rows, T)]))
-
-
-def _store(repo: VolFitterRepository, name_id: int, ts: datetime, rows: list[dict], spot: float) -> None:
-    repo.upsert_snapshot(SnapshotRecord(name_id=name_id, snapshot_ts=ts, spot=spot, status="coupled"))
-    fit_ts = datetime.now().replace(microsecond=0)
-    repo.upsert_maturity_params(pd.DataFrame([{**r, "name_id": name_id, "snapshot_ts": ts, "fit_ts": fit_ts,
-                                               "fit_status": "ok", "smile_quality_flag": "ok", "fit_method": "coupled",
-                                               "forward_source": None}
-                                              for r in rows]))
+def _store(repo: VolFitterRepository, x: CoupledInputs, ts: datetime, spot: float, rows: list[dict]) -> None:
+    """The smile columns, with the fund's forwards at `spot`. A snapshot's own spot, quotes and implied forwards stay."""
+    carry, common = x.fund_carry.at_spot(spot), {"name_id": x.rec.name_id, "snapshot_ts": ts}
+    at_close = (repo.fetch_snapshot(x.rec.name_id, ts) or {}).get("status", "coupled") == "coupled"
+    if at_close:
+        repo.upsert_snapshot(SnapshotRecord(**common, spot=spot, status="coupled"))
+    out = []
+    for r in rows:
+        F, P = carry.forward(r["expiry_date"]), carry.discount(r["expiry_date"])
+        out.append({**r, **common, "fit_forward": F, "fit_discount_factor": P, **({"forward": F, "discount_factor": P} if at_close else {}),
+                    "fit_ts": datetime.now().replace(microsecond=0), "fit_status": "ok", "smile_quality_flag": "ok",
+                    "fit_method": "coupled", "forward_source": "marked"})
+    repo.upsert_maturity_params(pd.DataFrame(out))
 
 
 def run_coupled_job(repo: VolFitterRepository, name: str, mode: str,
-                    snapshot_ts: str | datetime | None = None) -> list[FitRunResult]:
-    """The fit queue's entry for a coupled name. mode: "unfitted" (the parent's latest fitted snapshot, unless done
-    already) | "latest" | "all" (both refit the latest) | "snapshot" (a parent snapshot_ts) | "preview" (latest, files
-    only)."""
-    ts = datetime.fromisoformat(snapshot_ts) if isinstance(snapshot_ts, str) else snapshot_ts
+                    parent_ts: str | datetime | None = None) -> list[FitRunResult]:
+    """The fit queue's entry for a coupled name. mode: "unfitted" (unless the last close is done already) | "preview"
+    (files only) | any other: run and store. parent_ts: the parent fit to couple to (None: its newest)."""
     if mode == "snapshot":
-        if ts is None:
-            raise ValueError("mode 'snapshot' needs a snapshot_ts")
-        return [run_coupled(repo, name, ts)]
-    if mode == "preview":
-        return [run_coupled(repo, name, ts, write=False)]
-    if mode == "unfitted":
-        rec = repo.get_name(name)
-        parent = repo.get_name(rec.parent_name) if rec and rec.parent_name else None
-        if rec and parent:
-            latest = own_snapshot(repo, rec, None) if on_div_repo(rec) else latest_fitted_ts(repo, parent.name_id)
-            done = repo.fetch_maturity_params(rec.name_id, latest)
-            done = done[done["fit_method"] == "coupled"] if "fit_method" in done else done
-            if not done.empty and (done["fit_status"] == "ok").all():
-                logger.info("%s: already fitted from %s @ %s", name, parent.name, latest)
-                return []
-        return [run_coupled(repo, name)]
-    if mode in ("latest", "all"):
-        return [run_coupled(repo, name)]
-    raise ValueError(f"unknown fit mode '{mode}'")
+        raise ValueError(f"{name} is coupled: its surface comes from the last close, not from a snapshot's quotes. Run it on the Coupled tab")
+    if mode not in MODES:
+        raise ValueError(f"unknown fit mode '{mode}'")
+    ts = datetime.fromisoformat(parent_ts) if isinstance(parent_ts, str) else parent_ts
+    if mode == "unfitted" and _done(repo, name, ts):
+        logger.info("%s: already fitted from its last close", name)
+        return []
+    return [run_coupled(repo, name, ts, write=mode != "preview")]
+
+
+def _done(repo: VolFitterRepository, name: str, parent_ts: datetime | None) -> bool:
+    x = coupled_inputs(repo, repo.get_name(name), parent_ts)
+    if x.holds:
+        return False                             # let the run say what holds it
+    fits = repo.fetch_maturity_params(x.rec.name_id, stored_at(repo, x)[0])
+    return bool((fits["forward_source"] == "marked").any())

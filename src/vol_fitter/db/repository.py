@@ -6,8 +6,8 @@ tables) in and out of the tables defined in schema.py. Names live in
 name_queries.py, smile-fit queries in fit_queries.py, the snapshot schedule in
 schedule_queries.py, smile dynamics in dynamics_queries.py and rate curves in
 rate_queries.py and rate_schedule_queries.py, discounting spreads in
-discount_queries.py, contributed dividends and repo in carry_queries.py (all
-mixed in).
+discount_queries.py, contributed dividends and repo in carry_queries.py,
+closing prices in close_queries.py (all mixed in).
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from sqlalchemy.engine import Engine
 
 from vol_fitter.db import schema
 from vol_fitter.db.carry_queries import CarryQueriesMixin
+from vol_fitter.db.close_queries import CloseQueriesMixin
 from vol_fitter.db.div_repo_queries import DivRepoQueriesMixin
 from vol_fitter.db.dynamics_queries import DynamicsQueriesMixin
 from vol_fitter.db.fit_queries import FitQueriesMixin
@@ -37,7 +38,7 @@ logger = get_logger(__name__)
 
 class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixin, DynamicsQueriesMixin,
                           DivRepoQueriesMixin, RateQueriesMixin, RateScheduleQueriesMixin, DiscountQueriesMixin,
-                          CarryQueriesMixin):
+                          CarryQueriesMixin, CloseQueriesMixin):
     def __init__(self, engine: Engine):
         self.engine = engine
 

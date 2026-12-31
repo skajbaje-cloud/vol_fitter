@@ -8,6 +8,8 @@ from sqlalchemy import case, func, select
 
 from vol_fitter.db import schema
 
+UNSOLVED = "unsolved"                # maturity_params.smile_quality_flag of a fit whose optimizer didn't converge
+
 
 class FitQueriesMixin:
     """Needs self.engine and self._upsert_df from VolFitterRepository."""
@@ -21,6 +23,14 @@ class FitQueriesMixin:
         if expiry_date is not None:
             query = query.where(fq.c.expiry_date == expiry_date)
         return pd.read_sql(query, self.engine)
+
+    def list_fitted_snapshots(self, name_id: int, limit: int = 40) -> list[datetime]:
+        """Snapshots with a smile fit on any expiry, ok or not, newest first."""
+        mp = schema.maturity_params
+        query = (select(mp.c.snapshot_ts).where(mp.c.name_id == name_id, mp.c.fit_status.is_not(None))
+                 .group_by(mp.c.snapshot_ts).order_by(mp.c.snapshot_ts.desc()).limit(limit))
+        with self.engine.connect() as conn:
+            return [r.snapshot_ts for r in conn.execute(query)]
 
     def fetch_previous_fits(self, name_id: int, before_ts: datetime, max_age_days: float) -> pd.DataFrame:
         """Latest successful fit per expiry strictly before before_ts, no older than max_age_days.

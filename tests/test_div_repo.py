@@ -135,38 +135,8 @@ def test_smile_on_either_forward(client, repo, name):
 
 
 def test_maturities_alone_go_on_the_div_repo_forward(repo, name):
-    """How a parent fitted on div repo hands a coupled run its forwards: maturities rebuilt, no quotes needed."""
     rec = repo.get_name("DR.A")
     quotes, built, dr = on_forward(repo, rec, TS, pd.DataFrame(), repo.fetch_maturity_params(rec.name_id, TS), "div_repo")
     assert quotes.empty and dr.currency == "USD"
     assert built["forward"].iloc[0] == pytest.approx(100 * np.exp(0.045))
     assert built["discount_factor"].iloc[0] == pytest.approx(np.exp(-0.04))
-
-
-def test_coupled_run_on_div_repo_writes_only_smile_columns(repo, name):
-    from vol_fitter.coupling.models import CouplingError
-    from vol_fitter.orchestration.coupled_run import _store_on_own, own_snapshot
-    rec = repo.get_name("DR.A")
-    assert own_snapshot(repo, rec, None) == TS
-    with pytest.raises(CouplingError):
-        own_snapshot(repo, rec, datetime(2027, 1, 5))
-    _store_on_own(repo, rec, TS, [{"expiry_date": EXP, "T": 9.9, "forward": 1.0, "discount_factor": 0.5,
-                                   "sigma_atm": 0.21, "skew": -0.1, "kappa_put": 0.3, "kappa_call": 0.2,
-                                   "smile_w": 0.7, "smile_fit_rmse": 0.001}])
-    row = repo.fetch_maturity_params(rec.name_id, TS).iloc[0]
-    assert (row["forward"], row["discount_factor"], row["sigma_atm"]) == (102.0, 0.97, 0.21)
-    assert row["fit_method"] == "coupled" and row["forward_source"] == "div_repo" and row["T"] < 1.1
-
-
-def test_parent_carry_follows_the_forward_it_was_fitted_on():
-    from vol_fitter.etf.grid import MonthlyFit
-    from vol_fitter.etf.parent import ParentFit
-    from vol_fitter.orchestration.coupled_run import parent_carry
-    fits = [MonthlyFit(EXP, 1.0, 104.0, 0.96, (0.2, 0.0, 0.0, 0.0), 0.7)]
-    implied = parent_carry(ParentFit("P", TS, 100.0, None, fits))
-    assert implied.source == "implied" and implied.forward(EXP) == pytest.approx(104.0)
-    dr = _dr([Div(date(2027, 7, 5), 1.0)])
-    marked = parent_carry(ParentFit("P", TS, 100.0, None, fits, dr))
-    assert marked.source == "div_repo"
-    assert marked.forward(EXP) == pytest.approx(dr.forward(100.0, [EXP])[0], rel=1e-12)
-    assert marked.growth(EXP) == pytest.approx(np.exp(0.045), rel=1e-12)

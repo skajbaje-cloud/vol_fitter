@@ -13,7 +13,7 @@ from datetime import date
 
 import numpy as np
 
-FORWARD_SOURCES = ("implied", "div_repo", "american")
+FORWARD_SOURCES = ("implied", "div_repo", "american", "marked")
 
 
 class DivRepoError(ValueError):

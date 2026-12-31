@@ -114,7 +114,7 @@ export function NameEditor({ id, value, candidates, groups, parents, check, styl
             <option value="">Not coupled: fitted to its own quotes</option>
             {[...new Set([...parents, ...(value.parent_name ? [value.parent_name] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
-          <span className="muted">{value.parent_name ? `Fit models its surface from ${value.parent_name}'s latest fit (Coupled tab)` : "\u00a0"}</span></label>
+          <span className="muted">{value.parent_name ? `Fit models its surface from ${value.parent_name}'s, by its script (Coupled tab)` : "\u00a0"}</span></label>
         <div className="ne-actions">{actions}</div>
       </div>
     </div>

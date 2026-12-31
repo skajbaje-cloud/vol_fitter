@@ -6,6 +6,7 @@ Real routes over the `<db>_test` database; scripts and runs in temporary folders
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, datetime
 
 import numpy as np
@@ -15,11 +16,14 @@ from fastapi.testclient import TestClient
 
 from vol_fitter import config
 from vol_fitter.db.models import NameRecord, SnapshotRecord
+from vol_fitter.etf.strategy import CoveredCall, load_strategy
 from vol_fitter.orchestration import fit_run
+from vol_fitter.orchestration.models import ClosesResult
 from vol_fitter.web.app import create_app
 from vol_fitter.web.deps import get_repo
 
 TS = datetime(2027, 3, 1, 10, 0, 0)
+RUNS: list[dict] = []                 # what the fit queue was asked for
 SCRIPT = '''"""Test fund."""
 from vol_fitter.etf.strategy import Strategy
 
@@ -33,10 +37,20 @@ class Fund(Strategy):
 def client(repo, tmp_path_factory):
     for n in ("CPL.PARENT", "CPL.KID", "CPL.OTHER"):
         repo.get_or_create_name_id(NameRecord(name=n, chain_ric=f"0#{n}*.U"))
-    app = create_app(runners={"fit": lambda p: []}, frontend_dist=tmp_path_factory.mktemp("dist"))
+    app = create_app(runners={"fit": lambda p: RUNS.append(p) or [], "closes": lambda p: ClosesResult(date(2027, 3, 1), ["CPL.KID"], 3, 0.1)},
+                     frontend_dist=tmp_path_factory.mktemp("dist"))
     app.dependency_overrides[get_repo] = lambda: repo
     with TestClient(app) as c:
         yield c
+
+
+def wait(client, job_id: int) -> dict:
+    for _ in range(100):
+        job = client.get(f"/api/jobs/{job_id}").json()
+        if job["status"] in ("done", "failed"):
+            return job
+        time.sleep(0.05)
+    raise AssertionError("the job didn't finish")
 
 
 @pytest.fixture()
@@ -75,7 +89,9 @@ def test_coupled_names_are_left_out_of_group_marks(client, repo):
 
 def test_script_template_save_and_tunnel_refusal(client, folders):
     got = client.get("/api/coupled/CPL.KID/script").json()
-    assert not got["exists"] and "class CplKid(Strategy):" in got["source"]
+    assert not got["exists"] and "class CplKid(CoveredCall):" in got["source"]
+    (folders / "template.py").write_text(got["source"])
+    assert isinstance(load_strategy(folders / "template.py"), CoveredCall)
     assert client.put("/api/coupled/CPL.KID/script", json={"source": "x = 1\n"}).status_code == 400
     assert client.put("/api/coupled/CPL.KID/script", json={"source": SCRIPT},
                       headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 403
@@ -111,8 +127,33 @@ def test_runs_and_surface(client, folders):
 def test_run_queues_a_fit_job_and_fits_route_to_the_coupled_run(client, repo, monkeypatch):
     job = client.post("/api/coupled/CPL.KID/run", json={"mode": "preview"})
     assert job.status_code == 202 and job.json()["kind"] == "fit"
-    assert client.post("/api/coupled/CPL.KID/run", json={"mode": "snapshot"}).status_code == 400
+    fit = client.post("/api/coupled/CPL.KID/run", json={"mode": "latest", "parent_ts": TS.isoformat()}).json()
+    wait(client, fit["id"])
+    assert RUNS[-1] == {"name": "CPL.KID", "mode": "latest", "parent_ts": TS.isoformat()}
     import vol_fitter.orchestration.coupled_run as cr
     seen = []
     monkeypatch.setattr(cr, "run_coupled_job", lambda r, name, mode, ts: seen.append((name, mode)) or [])
     assert fit_run.run_fit_job(repo, "CPL.KID", "preview") == [] and seen == [("CPL.KID", "preview")]
+
+
+def test_get_closes_goes_to_the_lseg_queue_and_says_what_is_missing(client):
+    job = client.post("/api/coupled/closes")
+    assert job.status_code == 202 and job.json()["kind"] == "closes"
+    assert wait(client, job.json()["id"])["closes_missing"] == ["CPL.KID"]
+
+
+def test_one_broken_script_does_not_hide_the_other_funds(client, folders):
+    (folders / "strategies").mkdir()
+    client.patch("/api/names/CPL.OTHER", json={"parent_name": "CPL.PARENT"})
+    (folders / "strategies" / "CPL_KID.py").write_text("raise RuntimeError('no')\n")
+    listed = {c["name"]: c for c in client.get("/api/coupled").json()}
+    assert "CPL_KID.py: RuntimeError: no" in listed["CPL.KID"]["holds"]
+    assert any("no strategy script" in h for h in listed["CPL.OTHER"]["holds"]) and listed["CPL.OTHER"]["runs"] == []
+    got = client.get("/api/coupled/CPL.KID/inputs", params={"parent_ts": "2020-01-01T00:00:00"}).json()
+    assert "CPL.PARENT has no fit at 2020-01-01 00:00:00" in got["holds"]
+    client.patch("/api/names/CPL.OTHER", json={"parent_name": None})
+
+
+def test_one_snapshot_of_a_coupled_name_cannot_be_fitted(repo, client):
+    with pytest.raises(ValueError, match="Run it on the Coupled tab"):
+        fit_run.run_fit_job(repo, "CPL.KID", "snapshot", TS)
