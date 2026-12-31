@@ -41,7 +41,7 @@ const LOG_COLS: { key: string; label: string; title: string }[] = [
 /** One coupled run: the name's smiles against its parent's, the ATM term structure, the parameters, the book and
  *  the trade log, as the GPIQ tab shows its test run. */
 export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
-  const onOwn = !!s.on_snapshot_ts;
+  const marked = s.expiries.some((e) => e.marked_forward != null);
   const [expiry, setExpiry] = useState(s.expiries[0]?.expiry ?? "");
   const [xMode, setXMode] = useState<CX>("delta");
   const ex = s.expiries.find((e) => e.expiry === expiry) ?? s.expiries[0];
@@ -121,9 +121,8 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
                 <th title="RMS of vol_fitter's smile against the simulated vols, |z| ≤ 2.5">fit RMS</th>
                 <th>forward</th>
                 <th title="Mean simulated NAV against the model's expected NAV: today's NAV grown as a holder of the index grows, less the fee and the dividends paid (0 up to simulation noise)">fwd check</th>
-                {onOwn && <th title="The model's forward at the name's own spot (its forward ratio times that spot)">model F</th>}
-                {onOwn && <th title="The div repo forward at the name's own spot, what its quotes and this surface are shown on">div repo F</th>}
-                {onOwn && <th title="Model forward against the div repo's. Both pay the marked dividends; what's left is the parent's repo less the fee less the name's own repo, and the days between the two snapshots">model − div repo</th>}
+                {marked && <th title="The fund's own forward, from the dividends and repo contributed for it: what is stored with the surface">contributed F</th>}
+                {marked && <th title="The model's forward against it. Both pay the contributed dividends; what's left is the parent's repo less the fee less the fund's own repo">model − contributed</th>}
               </tr>
             </thead>
             <tbody>
@@ -139,10 +138,8 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
                   <td className="mono">{e.fit_rmse_pts.toFixed(2)} pts</td>
                   <td className="mono">{e.forward.toFixed(2)}</td>
                   <td className="mono">{pct(e.forward_check, 2)}%</td>
-                  {onOwn && <td className="mono">{e.model_forward?.toFixed(2) ?? "—"}</td>}
-                  {onOwn && <td className="mono">{e.div_repo_forward?.toFixed(2) ?? "—"}</td>}
-                  {onOwn && <td className="mono">{e.model_forward && e.div_repo_forward
-                    ? `${(1e4 * (e.model_forward / e.div_repo_forward - 1)).toFixed(1)} bp` : "—"}</td>}
+                  {marked && <td className="mono">{e.marked_forward?.toFixed(2) ?? "—"}</td>}
+                  {marked && <td className="mono">{e.marked_forward ? `${(1e4 * (e.forward / e.marked_forward - 1)).toFixed(1)} bp` : "—"}</td>}
                 </tr>
               ))}
             </tbody>
@@ -172,25 +169,25 @@ export function CoupledSurfaceView({ s }: { s: CoupledSurface }) {
           </div>
         </div>
         <div className="panel">
-          <div className="panel-head">Today's book</div>
+          <div className="panel-head">Book at the start</div>
           <table className="stats-table">
-            <thead><tr><th>call</th><th>size</th><th>strike</th><th title="Per share, % of the parent's spot">value</th></tr></thead>
+            <thead><tr><th>call</th><th>size</th><th>strike</th><th title="Strike over the parent's starting spot">%</th><th title="Per share, % of the parent's spot">value</th></tr></thead>
             <tbody>
               {s.start.map((c) => (
                 <tr key={`${c.expiry}-${c.strike}`}>
                   <td className="mono">{c.expiry}</td>
                   <td className="mono">{pct(c.units, 2)}%</td>
+                  <td className="mono">{c.strike.toFixed(2)}</td>
                   <td className="mono">{c.strike_pct.toFixed(1)}%</td>
                   <td className="mono">{c.value_pct.toFixed(3)}%</td>
                 </tr>
               ))}
-              <tr><td className="mono">index</td><td className="mono">100%</td><td /><td className="mono">100%</td></tr>
+              <tr><td className="mono">{s.parent}</td><td className="mono">100%</td><td /><td /><td className="mono">100%</td></tr>
             </tbody>
           </table>
           <div className="muted mono coupled-nav">NAV₀ {s.nav0.toFixed(2)} ({pct(s.nav0 / s.spot, 2)}% of {s.parent} {s.spot.toFixed(2)}){s.price !== s.nav0 ? ` · price ${s.price.toFixed(2)}` : ""}</div>
           <div className="muted mono coupled-nav">
-            {s.parent} carry: {s.parent_carry === "div_repo" ? "its marked rates, repo and dividends" : "its implied forwards"}
-            {" · "}{s.payouts?.length
+            {s.payouts.length
               ? `dividends paid: ${s.payouts.map((p) => `${p.date.slice(5)} ${p.cash.toFixed(3)}`).join(", ")}`
               : "no dividends paid"}
           </div>

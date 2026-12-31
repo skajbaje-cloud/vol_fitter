@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-JOB_KINDS = ("snapshot", "lookup", "check", "fit", "rates")
+JOB_KINDS = ("snapshot", "lookup", "check", "fit", "rates", "closes")
 
 
 @dataclass
@@ -18,6 +18,6 @@ class Job:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: str | None = None
-    result: Any = None              # SnapshotRunResult | list[NameLookupResult] | ChainCheck | list[FitRunResult] | RateRunResult
+    result: Any = None              # SnapshotRunResult | list[NameLookupResult] | ChainCheck | list[FitRunResult] | RateRunResult | ClosesResult
     payload: dict = field(default_factory=dict, repr=False)
     origin: str = "manual"          # manual | schedule

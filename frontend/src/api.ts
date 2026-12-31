@@ -89,7 +89,11 @@ export const api = {
   coupledScript: (name: string) => request<StrategyScript>(`api/coupled/${enc(name)}/script`),
   saveCoupledScript: (name: string, source: string) => post<StrategyScript>(`api/coupled/${enc(name)}/script`, { source }, "PUT"),
   /** preview: files only; latest: also stored as the name's fit (its surface everywhere else). */
-  runCoupled: (name: string, mode: CoupledRunMode) => post<JobOut>(`api/coupled/${enc(name)}/run`, { mode }),
+  /** What a run on this parent fit would start from. */
+  coupledInputs: (name: string, parentTs: string) => request<CoupledName>(`api/coupled/${enc(name)}/inputs?${new URLSearchParams({ parent_ts: parentTs })}`),
+  /** The last closes of every coupled name and its parent, from LSEG. */
+  getCloses: () => post<JobOut>("api/coupled/closes", {}),
+  runCoupled: (name: string, mode: CoupledRunMode, parent_ts: string | null) => post<JobOut>(`api/coupled/${enc(name)}/run`, { mode, parent_ts }),
   coupledRuns: (name: string) => request<ReportOut[]>(`api/coupled/${enc(name)}/runs`),
   coupledSurface: (name: string, run: string) => request<CoupledSurface>(`api/coupled/${enc(name)}/runs/${enc(run)}`),
   /** Every version, newest first; key is a currency for discount curves, a name for repo and divs. */

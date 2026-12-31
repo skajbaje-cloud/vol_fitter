@@ -6,7 +6,7 @@ export type Route = "plots" | "lab" | "coupling" | "gpiq" | "coupled" | "divrepo
 /** The forward quotes are put on: implied (put-call parity, as snapped) or built from the name's div repo. */
 export type ForwardSource = "implied" | "div_repo";
 /** What a fit was made on, or a view is shown on: a forward above with European vols, or American pricing. */
-export type PricedOn = ForwardSource | "american";
+export type PricedOn = ForwardSource | "american" | "marked";
 
 export interface ReportOut { run: string; modified: string; size_kb: number }
 
@@ -142,7 +142,7 @@ export interface SmileOut {
 
 export interface JobOut {
   id: number;
-  kind: "snapshot" | "lookup" | "check" | "fit" | "rates";
+  kind: "snapshot" | "lookup" | "check" | "fit" | "rates" | "closes";
   name: string;
   status: "queued" | "running" | "done" | "failed";
   submitted_at: string;
@@ -161,6 +161,7 @@ export interface JobOut {
   check: ChainCheck | null;
   fit: FitSnapshotSummary[] | null;
   rates: RateRun | null;
+  closes_missing: string[] | null;      // names LSEG gave no close for on the last session
 }
 
 // ---- rate curves ----
@@ -428,13 +429,35 @@ export interface DynamicsMark extends DynamicsRow {
   created_ts: string;
 }
 
-/** A coupled name: its parent, its strategy script and the runs it has left in out/coupled/<name>/. */
+export interface HeldCall { weight: number; strike: number; expiry: string; live: boolean | null }   // live: not expired by the close
+export interface ParentMonth {
+  expiry: string;
+  status: string | null;          // the fitter's verdict; null: not fitted
+  inside: number | null;          // share of quotes inside bid-ask
+  miss: number | null;            // RMS distance from the quotes' mid vols, between 5 and 95 delta
+  problem: string | null;         // why it can't be used
+  used: boolean;                  // the run simulates on it
+}
+
+/** A coupled name and what a run would start from: the last close it shares with its parent, a parent fit, its calls. */
 export interface CoupledName {
   name: string;
   parent_name: string;
   script: string;
   has_script: boolean;
-  runs: ReportOut[];
+  last_session: string | null;    // the newest session whose close is out
+  close_date: string | null;
+  fund_close: number | null;
+  parent_close: number | null;
+  parent_ts: string | null;       // the parent fit it is coupled to
+  parent_fits: string[];          // the ones to pick from, newest first
+  months: ParentMonth[];
+  book_date: string | null;
+  calls: HeldCall[];
+  next_sale: string | null;
+  holds: string[];                // why it can't run; empty: it can
+  notes: string[];
+  runs: ReportOut[];              // newest first
 }
 
 export interface StrategyScript {
@@ -462,15 +485,16 @@ export interface CoupledExpiry {
   curve: SmileCurve;
   parent_curve: SmileCurve;
   parent_model: SmileCurve | null;
-  model_forward?: number | null;      // a div repo run: the model's forward at the name's own spot
-  div_repo_forward?: number | null;
+  marked_forward: number | null;  // from the fund's contributed dividends and repo: what is stored (null: an old run)
 }
 
 export interface CoupledSurface {
   name: string;
   parent: string;
   run: string;
-  snapshot_ts: string;
+  snapshot_ts: string;            // the parent fit's
+  close_date: string | null;      // null: a run from before runs started at the close
+  stored_ts: string | null;       // the snapshot the surface is stored at
   written: boolean;               // stored as the name's fit (false: a preview)
   spot: number;
   nav0: number;
@@ -482,10 +506,7 @@ export interface CoupledSurface {
   start: StartCall[];
   log: Record<string, number | string | boolean | null>[];
   expiries: CoupledExpiry[];
-  on_snapshot_ts?: string | null;     // a div repo run: stored at the name's own snapshot
-  on_spot?: number | null;
-  parent_carry?: "implied" | "div_repo";   // the parent's carry: its implied forwards, or its marked div repo
-  payouts?: { date: string; cash: number; index_units: number }[];   // the fund's marked dividends paid
+  payouts: { date: string; cash: number; index_units: number }[];   // the fund's contributed dividends paid
 }
 
 export type DivRepoKind = "discount" | "repo" | "divs";

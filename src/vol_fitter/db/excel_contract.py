@@ -23,6 +23,10 @@ A fit made on American pricing (maturity_params.forward_source = 'american') giv
 was made on, at every expiry: they don't depend on the smile, so also where the smile failed. Its anchor price is the
 stock level its options imply, not the stored spot.
 
+A coupled ETF's surface (forward_source = 'marked') gives the forward and discount factor its run stored: its own, from
+its contributed dividends and repo at the anchor price. With no snapshot on the day of the close it was run from, the
+row is stamped at the close.
+
 xl_divs gives the dividends contributed for a name, once per fitted snapshot from the contribution on. From then on the
 name's repos are net of them, so the two always go together. Other names' repos hold their dividend yield.
 """
@@ -33,7 +37,7 @@ import pandas as pd
 from sqlalchemy import delete, text
 from sqlalchemy.engine import Engine
 
-from vol_fitter.db.excel_sql import AVERAGE, DF, F, FITTED, LEVEL, MARK, MARKED, RATE_AT_EXPIRY, SPOT, T_CAL, divs_pv
+from vol_fitter.db.excel_sql import AVERAGE, DF, F, FITTED, LEVEL, MARK, MARKED, MARKED_ROW, RATE_AT_EXPIRY, SPOT, T_CAL, divs_pv
 from vol_fitter.db.schema import metadata, xl_ref_calendars, xl_ref_holidays, xl_ref_zone_map
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.pricing.business_time import (
@@ -64,7 +68,7 @@ VIEWS: dict[str, str] = {
         JOIN snapshots s ON s.name_id = m.name_id AND s.snapshot_ts = m.snapshot_ts
         LEFT JOIN xl_ref_zone_map z ON z.timezone = n.timezone
         LEFT JOIN {LEVEL} l ON TRUE
-        WHERE n.deleted_ts IS NULL AND s.status = 'ok' AND m.fit_status IS NOT NULL""",
+        WHERE n.deleted_ts IS NULL AND (s.status = 'ok' OR {MARKED_ROW}) AND m.fit_status IS NOT NULL""",
     "xl_dynamics": """
         SELECT group_name AS grp, created_ts, lam_a, del_a, lam_s, nu_c, nu_p, smile_w
         FROM dynamics_coefs""",

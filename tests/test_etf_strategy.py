@@ -7,10 +7,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from vol_fitter.etf.book import dates_needed, run_strategy, trade_dates
+from vol_fitter.etf.book import dates_needed, expected_nav, run_strategy
+from vol_fitter.etf.dates import check_calls, live_calls, missing_sales, trade_dates
 from vol_fitter.etf.grid import Carry
 from vol_fitter.etf.parent import preceding_session
-from vol_fitter.etf.strategy import Call, Strategy, StrategyError, fridays, load_strategy, safe_name, script_path
+from vol_fitter.etf.strategy import Call, CoveredCall, Strategy, StrategyError, fridays, load_strategy, safe_name, script_path
 
 REPO = Path(__file__).resolve().parents[1]
 ASOF = date(2027, 1, 4)                      # a Monday
@@ -18,9 +19,8 @@ D1, E1, E2 = date(2027, 1, 8), date(2027, 1, 13), date(2027, 1, 15)
 
 
 class Weekly(Strategy):
-    """Short 10% of the holding at the money, sold Fridays for a week."""
-    def portfolio(self):
-        return [Call(-0.1, 1.0, E1)]
+    """Short 10% of the holding at 100, and sells as much at the money each Friday for a week."""
+    calls = [Call(-0.1, 100.0, E1)]
 
     def trade_dates(self, start, end):
         return fridays(start, end)
@@ -94,7 +94,14 @@ def test_load_strategy(tmp_path):
     with pytest.raises(StrategyError, match="no strategy script"):
         load_strategy(tmp_path / "missing.py")
     gpiq = load_strategy(REPO / "strategies" / "GPIQ_O.py")
-    assert gpiq.fee == 0.0029 and len(gpiq.portfolio()) == 4 and gpiq.script_doc.startswith("GPIQ")
+    assert gpiq.fee == 0.0029 and (gpiq.sell, gpiq.every, gpiq.weeks, gpiq.strike) == (0.05, "week", 4, 1.0)
+    assert isinstance(gpiq, CoveredCall) and gpiq.script_doc.startswith("GPIQ")
+    head = "from datetime import date, datetime\nfrom vol_fitter.etf.strategy import Call, CoveredCall\n\nclass F(CoveredCall):\n"
+    for line, message in (("calls = [(-0.05, 100.0, date(2027, 1, 8))]", "list of Call"), ("book_date = datetime(2027, 1, 8)", "book_date must be"),
+                          ("calls = [Call(-0.05, 100.0, '2027-01-08')]", "list of Call")):
+        (tmp_path / "typed.py").write_text(head + f"    {line}\n")
+        with pytest.raises(StrategyError, match=message):
+            load_strategy(tmp_path / "typed.py")
 
 
 class Hold(Strategy):
@@ -114,19 +121,65 @@ def test_engine_pays_marked_dividends():
         run_strategy(Hold(), FakeFund(), carry, [], [E2], session, [(E1, 2.0)])
 
 
-def test_carry_from_div_repo():
-    from vol_fitter.div_repo import Curve, Div, DivRepo
-    from vol_fitter.etf.coupled_report import expected_nav
-    ex = date(2027, 2, 1)
-    dr = DivRepo(ASOF, "USD", Curve((1.0,), (0.04,)), Curve((1.0,), (-0.01,)), (Div(ex, 1.5),))
-    c = Carry.from_div_repo(dr, 100.0, date(2027, 6, 1))
-    d = date(2027, 3, 15)
-    t = (d - ASOF).days / 365
-    assert c.source == "div_repo"
-    assert c.forward(d) == pytest.approx(dr.forward(100.0, [d])[0], rel=1e-12)
-    assert c.discount(d) == pytest.approx(np.exp(-0.04 * t), rel=1e-12)
-    assert c.growth(d) == pytest.approx(np.exp(0.03 * t), rel=1e-12)          # a holder earns r + repo
-    jump = c.div_index(ex) - c.div_index(date(2027, 1, 31))
-    assert jump == pytest.approx(np.log(1 + 1.5 / c.forward(ex)), rel=1e-3)   # the dividend, reinvested
+def test_expected_nav_falls_by_the_dividends_paid():
     run = run_strategy(Hold(), FakeFund(), _carry(), [], [E2], preceding_session(None), [(E1, 2.0)], price=50.0)
-    assert expected_nav(run, _carry(), 0.0, E2) == pytest.approx(100 - 4)
+    assert expected_nav(run.nav0, run.payouts, _carry(), 0.0, E2, ex_today=True) == pytest.approx(100 - 4)
+
+
+# ---- what the script lists against the close ----
+
+NY = preceding_session("America/New_York")
+
+
+class Fund(CoveredCall):
+    sell = 0.05
+
+
+def _fund(book_date, *calls) -> Fund:
+    f = Fund()
+    f.book_date, f.calls = book_date, list(calls)
+    return f
+
+
+def test_expired_calls_drop_out():
+    f = _fund(date(2026, 12, 31), Call(-0.05, 600.0, date(2026, 12, 24)), Call(-0.05, 610.0, date(2027, 1, 1)), Call(-0.05, 620.0, date(2027, 1, 8)))
+    assert [c.strike for c in live_calls(f, date(2026, 12, 30), NY)] == [610.0, 620.0]
+    assert [c.strike for c in live_calls(f, date(2026, 12, 31), NY)] == [620.0]     # New Year's Day settles on the 31st
+
+
+def test_sales_since_book_date_are_missing():
+    f = _fund(date(2026, 12, 18))
+    assert missing_sales(f, date(2026, 12, 23), NY) == []
+    assert missing_sales(f, date(2026, 12, 24), NY) == [date(2026, 12, 24)]                          # Christmas is a Friday
+    assert missing_sales(f, date(2027, 1, 8), NY) == [date(2026, 12, 24), date(2026, 12, 31), date(2027, 1, 8)]
+    assert missing_sales(_fund(date(2026, 12, 31)), date(2027, 1, 7), NY) == []
+    assert missing_sales(_fund(date(2027, 1, 8)), date(2027, 1, 7), NY) == []                        # listed ahead of the close
+
+
+def test_a_sale_already_listed_is_not_simulated():
+    """The calls were updated on Friday the 8th, before that day's close was fetched: the run starts on the 7th."""
+    close, surface = date(2027, 1, 7), [date(2027, 1, 29)]
+    assert trade_dates(_fund(date(2026, 12, 31)), close, surface, NY) == [date(2027, 1, 8), date(2027, 1, 15), date(2027, 1, 22)]
+    assert trade_dates(_fund(date(2027, 1, 8)), close, surface, NY) == [date(2027, 1, 15), date(2027, 1, 22)]
+
+
+def test_monthly_sales_are_on_third_fridays():
+    f = Fund()
+    f.every = "month"
+    assert f.trade_dates(date(2027, 1, 15), date(2027, 4, 16)) == [date(2027, 2, 19), date(2027, 3, 19), date(2027, 4, 16)]
+    f.every = "quarter"
+    with pytest.raises(StrategyError, match="isn't known"):
+        f.trade_dates(date(2027, 1, 15), date(2027, 4, 16))
+
+
+def test_calls_in_the_wrong_units_are_refused():
+    close, today = date(2027, 1, 7), date(2027, 1, 8)
+    check = lambda f: check_calls(f, close, today, 677.9, NY)
+    check(_fund(date(2027, 1, 8), Call(-0.05, 657.5, date(2027, 1, 22))))
+    check(_fund(date(2027, 1, 8), Call(-0.05, 0.97, date(2027, 1, 4))))                              # expired: not used
+    for f, message in ((_fund(None), "set book_date"), (_fund(date(2027, 1, 9)), "in the future"),
+                       (_fund(today, Call(-0.05, 0.97, date(2027, 1, 22))), "parent's dollars"),      # a fraction of spot, as scripts used to have
+                       (_fund(today, Call(-0.05, 27400.0, date(2027, 1, 22))), "parent's dollars"),   # NDX's
+                       (_fund(today, Call(-4.85, 657.5, date(2027, 1, 22))), "weight")):
+        with pytest.raises(StrategyError, match=message):
+            check(f)

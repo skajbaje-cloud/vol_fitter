@@ -16,7 +16,6 @@ from vol_fitter.american.vols import AmericanVols
 from vol_fitter.carry.models import CarryMark, MarkedDiv
 from vol_fitter.db.models import NameRecord, SnapshotRecord
 from vol_fitter.div_repo.source import fit_source
-from vol_fitter.etf.parent import load_parent
 from vol_fitter.orchestration.fit_run import run_fit, run_fit_job
 from vol_fitter.orchestration.spline_run import run_spline_study
 from vol_fitter.pricing.black76_pricer import Black76Pricer
@@ -108,8 +107,6 @@ def test_a_fit_with_the_flag_on_and_then_off(repo, am):
     pd.testing.assert_frame_equal(repo.fetch_quotes(nid, TS), quotes)                       # as snapped
     pd.testing.assert_frame_equal(us[["forward", "discount_factor"]], stored[["forward", "discount_factor"]])
 
-    parent = load_parent(repo, "AMR.O", TS)
-    assert [f.forward for f in parent.fits] == us["fit_forward"].tolist()[:len(parent.fits)]
     study = run_spline_study(repo, repo.get_name("AMR.O"), TS)
     assert [e.forward for e in study] == pytest.approx(us["fit_forward"].tolist())
 

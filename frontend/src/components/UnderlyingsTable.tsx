@@ -170,7 +170,7 @@ export function UnderlyingsTable(p: TableProps) {
                       <ScheduleEditor r={p.schedule.get(n.name)!} d={p.drafts[n.name]} onChange={(d) => p.onDraft(n.name, d)} />
                     )}
                     {snaps.length > 0 && (
-                      <FitDetail name={n.name} snapshots={snaps} busy={live(fitJob)} version={p.version}
+                      <FitDetail name={n.name} coupled={!!n.parent_name} snapshots={snaps} busy={live(fitJob)} version={p.version}
                         onFitSnapshot={(s) => p.onFitSnapshot(n.name, s)} onOpenInPlots={p.onOpenInPlots} />
                     )}
                   </td></tr>

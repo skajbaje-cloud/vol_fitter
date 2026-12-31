@@ -11,9 +11,10 @@ const FROM = {
   implied: ["implied", "put-call parity"],
   div_repo: ["div repo", "spot, discount curve, repo, divs"],
   american: ["American", "calls and puts, early exercise out"],
+  marked: ["contributed", "dividends and repo, at the spot below"],
 } as const;
 
-/** The expiry's forward and discount factor (put-call parity fit, div repo or American), with the rate and carry they imply. */
+/** The expiry's forward and discount factor (put-call parity fit, div repo, American or a coupled ETF's contributed carry), with the rate and carry they imply. */
 export function ForwardPanel({ smile }: { smile: SmileOut }) {
   const { forward: F, discount_factor: df, n_strikes_forward, n_strikes_df, forward_fit_resid, df_fit_resid } = smile.params;
   const S = smile.spot, T = smile.T;
@@ -39,7 +40,7 @@ export function ForwardPanel({ smile }: { smile: SmileOut }) {
   ];
   return (
     <div className="panel">
-      <div className="panel-head" title="Implied: the put-call parity fit stored with the snapshot. Div repo: built from the snapshot's spot and the name's div repo. American: read from the snapshot's calls and puts with early exercise taken out, on the contributed dividends and discounting spread. Rates are continuously compounded per year of T (business days).">
+      <div className="panel-head" title="Implied: the put-call parity fit stored with the snapshot. Div repo: built from the snapshot's spot and the name's div repo. American: read from the snapshot's calls and puts with early exercise taken out, on the contributed dividends and discounting spread. Contributed: a coupled ETF's, built from the dividends and repo entered for it. Rates are continuously compounded per year of T (business days).">
         Forward &amp; discounting <span className="muted">ⓘ</span>
       </div>
       <div className="fwd-rows">

@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from vol_fitter import config
 from vol_fitter.logging_setup import get_logger, recent_logs
+from vol_fitter.orchestration.closes_run import run_closes
 from vol_fitter.orchestration.fit_run import run_fit_job
 from vol_fitter.orchestration.lookup_run import run_chain_check, run_lookup
 from vol_fitter.orchestration.rate_run import run_rate_job
@@ -33,8 +34,9 @@ DEFAULT_RUNNERS: dict[str, JobRunner] = {
     "snapshot": lambda p: run_snapshot(get_repo(), p["name"], p.get("chain_ric")),
     "lookup": lambda p: run_lookup(p["rics"]),
     "check": lambda p: run_chain_check(p["name"], p["chain_ric"]),
-    "fit": lambda p: run_fit_job(get_repo(), p["name"], p["mode"], p.get("snapshot_ts"), p.get("anchor", True)),
+    "fit": lambda p: run_fit_job(get_repo(), p["name"], p["mode"], p.get("snapshot_ts"), p.get("anchor", True), p.get("parent_ts")),
     "rates": lambda p: run_rate_job(get_repo(), p),
+    "closes": lambda p: run_closes(get_repo()),
 }
 
 

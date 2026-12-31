@@ -65,6 +65,13 @@ SCHEDULE_MAX_SLOTS = 5                 # snap times per name per day
 SCHEDULE_MIN_GAP_MIN = 10              # UI warns when a name's times are closer than this
 SCHEDULE_MISSED_LOOKBACK_DAYS = 3      # how far back missed firings are recorded after downtime
 
+# ---- coupled ETFs: surfaces modelled from a parent's fit, starting from the last close ----
+CLOSE_FIELD = "TRDPRC_1"               # LSEG's closing price in daily history (check with scripts/close_probe.py)
+CLOSE_TIME, CLOSE_READY_TIME = "16:00", "17:00"   # market time a close is stamped at, and from when it can be fetched
+CLOSE_LOOKBACK_DAYS = 14               # calendar days of closes asked for each time
+COUPLED_MAX_MISS = 0.010               # a parent expiry marked failed is used if its smile misses the mids by at most this vol (RMS)
+COUPLED_MISS_DELTAS = (0.05, 0.95)     # forward call deltas of the quotes that miss is measured on: penny wings don't count
+
 # ---- rate curves ----
 DAILY_CURVE_TIME = "17:00"             # market time a daily curve is stamped at: only later option snaps can use it
 DEFAULT_CLEARING_HOUSE = "OCC"        # whose discounting spread listed US options use

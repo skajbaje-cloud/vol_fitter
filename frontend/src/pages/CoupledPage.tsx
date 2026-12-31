@@ -1,145 +1,101 @@
-import { type KeyboardEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { CoupledSurfaceView } from "../components/CoupledSurfaceView";
-import { fmtTs } from "../lib/format";
-import type { CoupledName, CoupledRunMode, CoupledSurface, JobOut, ReportOut } from "../types";
+import { CoupledInputsView } from "../components/CoupledInputsView";
+import { CoupledRuns } from "../components/CoupledRuns";
+import { CoupledTable, isLive } from "../components/CoupledTable";
+import { ScriptEditor } from "../components/ScriptEditor";
+import type { CoupledName, CoupledRunMode, JobOut } from "../types";
 
-const live = (j: JobOut | null) => !!j && (j.status === "queued" || j.status === "running");
-const runLabel = (r: ReportOut) => `${r.run.endsWith("_preview") ? "preview" : "fit"} · ${r.run.replace("_preview", "")}`;
+const POLL_MS = 2000;
 
-/** Tab in a textarea indents by four spaces instead of leaving the field. */
-function indent(e: KeyboardEvent<HTMLTextAreaElement>, set: (v: string) => void) {
-  if (e.key !== "Tab") return;
-  e.preventDefault();
-  const t = e.currentTarget, a = t.selectionStart, b = t.selectionEnd;
-  set(t.value.slice(0, a) + "    " + t.value.slice(b));
-  requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = a + 4; });
-}
-
-/** Coupled names: edit the strategy script (Python), run it on the parent's latest fit, and see the surface it gives.
- *  A preview writes files only; Fit also stores the surface as the name's fit. Names are coupled in Underlyings. */
+/** Coupled ETFs: get the last closes, pick each fund's parent fit, run the ones that are ready. Below the table, the
+ *  open fund's calls, parent expiries, script and past runs. Funds are coupled to a parent in Underlyings. */
 export function CoupledPage() {
-  const [names, setNames] = useState<CoupledName[] | null>(null);
-  const [name, setName] = useState("");
-  const [saved, setSaved] = useState("");
-  const [source, setSource] = useState("");
-  const [editable, setEditable] = useState(true);
-  const [path, setPath] = useState("");
-  const [runs, setRuns] = useState<ReportOut[]>([]);
-  const [run, setRun] = useState("");
-  const [surf, setSurf] = useState<CoupledSurface | null>(null);
-  const [job, setJob] = useState<JobOut | null>(null);
+  const [funds, setFunds] = useState<CoupledName[] | null>(null);
+  const [picked, setPicked] = useState<Record<string, string>>({});       // fund -> the parent fit chosen (else its newest)
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState("");
+  const [jobs, setJobs] = useState<JobOut[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [saves, setSaves] = useState(0);
   const [error, setError] = useState("");
-  const [note, setNote] = useState("");
   const fail = useCallback((e: unknown) => setError((e as Error).message), []);
 
-  useEffect(() => {
-    api.coupledNames().then((n) => { setNames(n); setName((c) => (n.some((x) => x.name === c) ? c : n[0]?.name ?? "")); }, fail);
-  }, [fail]);
+  const loadJobs = useCallback(() => api.jobs().then((all) => setJobs(all.filter((j) => j.kind === "closes" || j.kind === "fit")), fail), [fail]);
+  useEffect(() => { loadJobs(); }, [loadJobs]);
 
-  const loadRuns = useCallback((pick?: string) => {
-    if (!name) return;
-    api.coupledRuns(name).then((r) => { setRuns(r); setRun((c) => pick ?? (r.some((x) => x.run === c) ? c : r[0]?.run ?? "")); }, fail);
-  }, [name, fail]);
-
+  const names = new Set(funds?.map((f) => f.name));
+  const mine = jobs.filter((j) => j.kind === "closes" || names.has(j.name));
+  const running = mine.filter(isLive).map((j) => j.id).join();
   useEffect(() => {
-    if (!name) return;
-    setError(""); setNote(""); setSurf(null); setRun("");
-    api.coupledScript(name).then((s) => {
-      setSource(s.source); setSaved(s.exists ? s.source : ""); setEditable(s.editable); setPath(s.path);
-    }, fail);
-    loadRuns();
-  }, [name, fail, loadRuns]);
-
-  useEffect(() => {
-    if (!name || !run) return;
-    setSurf(null);
-    api.coupledSurface(name, run).then(setSurf, fail);
-  }, [name, run, fail]);
-
-  // Poll the queued run; when it finishes, show its surface.
-  useEffect(() => {
-    if (!job || !live(job)) return;
-    const t = setInterval(() => api.job(job.id).then((j) => {
-      setJob(j);
-      if (j.status === "failed") setError(j.error ?? "The run failed.");
-      if (j.status === "done") { setNote(`Finished in ${Math.round(j.duration_sec ?? 0)}s.`); loadRuns(undefined); }
-    }, fail), 2000);
+    if (!running) return;
+    const t = setInterval(loadJobs, POLL_MS);
     return () => clearInterval(t);
-  }, [job, fail, loadRuns]);
-  useEffect(() => { if (job?.status === "done" && runs[0]) setRun(runs[0].run); }, [job?.status, runs]);
+  }, [running, loadJobs]);
 
-  const dirty = source !== saved;
-  async function save(): Promise<boolean> {
-    setError(""); setNote("");
-    try { const s = await api.saveCoupledScript(name, source); setSaved(s.source); setNote("Saved."); return true; } catch (e) { fail(e); return false; }
-  }
-  async function start(mode: CoupledRunMode) {
-    if (dirty && !(await save())) return;
-    setError("");
-    try {
-      setJob(await api.runCoupled(name, mode));
-      setNote(mode === "preview" ? "Preview queued: files only, the stored fit is unchanged." : "Fit queued: stored as the name's surface when done.");
-    } catch (e) { fail(e); }
-  }
+  // Read the funds at first, and again when a job starts or ends, a parent fit is picked or a script is saved.
+  useEffect(() => {
+    let on = true;
+    (async () => {
+      const all = await api.coupledNames();
+      const got = await Promise.all(all.map((f) => (picked[f.name] && picked[f.name] !== f.parent_ts ? api.coupledInputs(f.name, picked[f.name]) : f)));
+      if (!on) return;
+      setFunds(got);
+      setOpen((o) => (all.some((f) => f.name === o) ? o : all[0]?.name ?? ""));
+    })().catch(fail);
+    return () => { on = false; };
+  }, [picked, running, saves, fail]);
 
-  const cur = names?.find((n) => n.name === name);
-  const busy = live(job);
+  const newest = (test: (j: JobOut) => boolean) => mine.filter(test).sort((a, b) => b.id - a.id)[0] as JobOut | undefined;
+  const jobOf = (name: string) => newest((j) => j.kind === "fit" && j.name === name);
+  const closes = newest((j) => j.kind === "closes");
+  const queue = (start: Promise<unknown>) => { setError(""); return start.then(loadJobs, fail); };
+  const run = (which: CoupledName[], mode: CoupledRunMode) =>
+    queue(Promise.all(which.map((f) => api.runCoupled(f.name, mode, f.parent_ts))));
+
+  const cur = funds?.find((f) => f.name === open);
+  const chosen = funds?.filter((f) => ticked.has(f.name) && f.holds.length === 0 && !isLive(jobOf(f.name))) ?? [];
+  const tick = (which: string[], on: boolean) => setTicked((was) => {
+    const now = new Set(was);
+    which.forEach((n) => (on ? now.add(n) : now.delete(n)));
+    return now;
+  });
+  const show = (name: string) => {
+    if (name !== open && (!dirty || window.confirm(`Drop the unsaved changes to ${open}'s script?`))) setOpen(name);
+  };
   return (
     <div className="side-stack">
       <div className="panel">
         <div className="names-bar">
-          {names && names.length > 0 ? (
-            <select aria-label="Coupled name" value={name} onChange={(e) => setName(e.target.value)}>
-              {names.map((n) => <option key={n.name} value={n.name}>{n.name}</option>)}
-            </select>
-          ) : <span className="muted">{names ? "" : "Loading…"}</span>}
-          {cur && <span className="muted">coupled to <span className="mono">{cur.parent_name}</span> · strategies/{cur.script}</span>}
+          <button type="button" className="btn-secondary" disabled={!funds?.length || isLive(closes)} onClick={() => queue(api.getCloses())}
+            title="The last closing prices of every fund and its parent, from LSEG">{isLive(closes) ? "Getting closes…" : "Get closes"}</button>
+          <button type="button" className="btn" disabled={chosen.length === 0 || dirty} onClick={() => run(chosen, "latest").then(() => setTicked(new Set()))}
+            title={dirty ? "Save or revert the script first" : "Run the ticked funds, one after the other, and store their surfaces"}>
+            Run{chosen.length > 0 ? ` ${chosen.length}` : ""}</button>
           <span className="spacer" />
-          {busy && <span className="muted">{job!.status === "queued" ? "Waiting for the fit queue…" : "Running the strategy (a few minutes)…"}</span>}
-          <button type="button" className="btn-secondary" disabled={!name || busy || !editable && dirty} onClick={() => start("preview")}
-            title="Run the script on the parent's latest fit; writes files only">Preview</button>
-          <button type="button" className="btn" disabled={!name || busy || !editable && dirty} onClick={() => start("latest")}
-            title="Run it and store the surface as this name's fit">Fit</button>
+          {dirty && <span className="warn-text">Save or revert the script before running.</span>}
+          {closes?.status === "done" && !!closes.closes_missing?.length && <span className="warn-text">LSEG gave no last close for {closes.closes_missing.join(", ")}.</span>}
         </div>
-        {names?.length === 0 && <div className="muted empty">No coupled names yet. In Underlyings, open a name (▾) and set “Coupled to”.</div>}
-        {(error || note) && <div className={error ? "error-text" : "muted"}>{error || note}</div>}
+        {(error || closes?.status === "failed") && <div className="curve-msg error-text coupled-msg">{error || `Getting closes failed: ${closes?.error}`}</div>}
+        {!funds ? <div className="muted empty">Loading…</div>
+          : funds.length === 0 ? <div className="muted empty">No coupled names yet. In Underlyings, open a name (▾) and set “Coupled to”.</div>
+          : <CoupledTable funds={funds} ticked={ticked} open={open} jobOf={jobOf} onTick={tick} onOpen={show}
+              onParentFit={(name, ts) => setPicked((p) => ({ ...p, [name]: ts }))} />}
       </div>
 
-      {name && (
-        <div className="panel">
-          <div className="names-bar">
-            <span className="panel-head">Strategy script</span>
-            <span className="muted mono" title={path}>{saved ? "" : "not saved yet: a template"}{dirty && saved ? "unsaved changes" : ""}</span>
+      {cur && (
+        <>
+          <div className="names-bar coupled-open">
+            <h1>{cur.name}</h1>
             <span className="spacer" />
-            {!editable && <span className="warn-text">Read-only here: scripts can be saved only on the machine running the console.</span>}
-            <button type="button" className="btn-secondary" disabled={!dirty || !saved} onClick={() => setSource(saved)}>Revert</button>
-            <button type="button" className="btn-secondary" disabled={!dirty || !editable} onClick={save}>Save</button>
+            <button type="button" className="btn-secondary" disabled={cur.holds.length > 0 || dirty || isLive(jobOf(cur.name))} onClick={() => run([cur], "preview")}
+              title="Run it without storing the surface: only the run below changes">Preview</button>
           </div>
-          <textarea className="script-editor mono" spellCheck={false} value={source} readOnly={!editable} aria-label="Strategy script"
-            rows={Math.min(40, Math.max(16, source.split("\n").length + 1))}
-            onChange={(e) => setSource(e.target.value)} onKeyDown={(e) => indent(e, setSource)} />
-        </div>
+          <CoupledInputsView f={cur} />
+          <ScriptEditor key={cur.name} name={cur.name} onSaved={() => setSaves((n) => n + 1)} onDirty={setDirty} />
+          <CoupledRuns key={`${cur.name} runs`} f={cur} />
+        </>
       )}
-
-      {name && (
-        <div className="panel">
-          <div className="names-bar">
-            <span className="panel-head">Runs</span>
-            {runs.length > 0 ? (
-              <select aria-label="Run" value={run} onChange={(e) => setRun(e.target.value)}>
-                {runs.map((r) => <option key={r.run} value={r.run}>{runLabel(r)}</option>)}
-              </select>
-            ) : <span className="muted">none yet: Preview runs the script without storing anything.</span>}
-            {surf && <span className="muted">{surf.written ? "stored as the fit" : "preview"}
-              {surf.on_snapshot_ts ? ` at ${surf.name} @ ${fmtTs(surf.on_snapshot_ts).slice(0, 16)} on its div repo forward, from` : " ·"}
-              {" "}{surf.parent} @ {fmtTs(surf.snapshot_ts).slice(0, 16)} · {surf.n_paths.toLocaleString()} paths · {surf.n_nodes} dates</span>}
-          </div>
-          {surf && surf.assumptions.length > 0 && <ul className="note gpiq-assumptions">{surf.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
-        </div>
-      )}
-
-      {surf && <CoupledSurfaceView key={`${name}/${run}`} s={surf} />}
     </div>
   );
 }

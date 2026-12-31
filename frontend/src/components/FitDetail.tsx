@@ -8,6 +8,7 @@ interface Props {
   snapshots: FitCoverage[];               // newest first
   busy: boolean;                          // a fit of this name is queued or running
   version: number;                        // bumps when fits finish, to re-read the open snapshot
+  coupled: boolean;               // modelled from a parent: no fit of one snapshot's quotes
   onFitSnapshot: (snapshot: string) => void;
   onOpenInPlots: (spec: Omit<SeriesSpec, "id" | "baseline">) => void;
 }
@@ -22,7 +23,7 @@ export function CoveragePill({ c }: { c: FitCoverage | undefined }) {
 }
 
 /** Under a name's row: its snapshots, and the per-expiry fit of whichever one is open. */
-export function FitDetail({ name, snapshots, busy, version, onFitSnapshot, onOpenInPlots }: Props) {
+export function FitDetail({ name, coupled, snapshots, busy, version, onFitSnapshot, onOpenInPlots }: Props) {
   const [open, setOpen] = useState(snapshots[0]?.snapshot_ts ?? "");
   const [rows, setRows] = useState<ExpiryFit[] | null>(null);
   const [error, setError] = useState("");
@@ -43,7 +44,8 @@ export function FitDetail({ name, snapshots, busy, version, onFitSnapshot, onOpe
             </button>
             <CoveragePill c={c} />
             <span className="muted">{c.n_fitted ? `${fmtPct(c.mean_pct_inside, 0)} inside` : ""}</span>
-            <button type="button" className="btn-secondary btn-xs" disabled={busy} onClick={() => onFitSnapshot(c.snapshot_ts)}>
+            <button type="button" className="btn-secondary btn-xs" disabled={busy || coupled} onClick={() => onFitSnapshot(c.snapshot_ts)}
+              title={coupled ? "Its surface comes from the last close: run it on the Coupled tab" : undefined}>
               {c.n_fitted ? "Refit" : "Fit"}
             </button>
           </div>

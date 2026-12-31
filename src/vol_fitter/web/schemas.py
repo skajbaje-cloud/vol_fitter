@@ -85,3 +85,4 @@ class JobOut(BaseModel):
     check: ChainCheckOut | None = None           # kind == "check"
     fit: list[FitSnapshotSummaryOut] | None = None   # kind == "fit": one entry per snapshot fitted
     rates: RateRunOut | None = None              # kind == "rates"
+    closes_missing: list[str] | None = None      # kind == "closes": names LSEG gave no close for on the last session

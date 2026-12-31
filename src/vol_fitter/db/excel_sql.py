@@ -6,8 +6,10 @@ RATE_BAND = (-0.05, 0.25)      # implied rates outside this are bad discount-fac
 
 T_CAL = "DATEDIFF(m.expiry_date, DATE(m.snapshot_ts)) / 365"
 AMERICAN = "m.forward_source = 'american'"
-F = f"(CASE WHEN {AMERICAN} THEN m.fit_forward ELSE m.forward END)"
-DF = f"(CASE WHEN {AMERICAN} THEN m.fit_discount_factor ELSE m.discount_factor END)"
+MARKED_ROW = "m.forward_source = 'marked'"          # a coupled ETF's surface, on its contributed dividends and repo
+RECORDED = f"({AMERICAN} OR {MARKED_ROW})"           # the fit's own forward and discount factor are stored with it
+F = f"(CASE WHEN {RECORDED} THEN m.fit_forward ELSE m.forward END)"
+DF = f"(CASE WHEN {RECORDED} THEN m.fit_discount_factor ELSE m.discount_factor END)"
 RATE = f"-LN(m.discount_factor) / ({T_CAL})"
 FITTED = f"(m.fit_status = 'ok' OR ({AMERICAN} AND m.fit_forward > 0))"
 HAS_MARK = "EXISTS (SELECT 1 FROM discount_spread_marks k WHERE k.currency = z.ccy)"

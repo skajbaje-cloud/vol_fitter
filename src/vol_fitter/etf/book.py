@@ -1,4 +1,4 @@
-"""Run a Strategy on the parent's simulated paths: the fund's NAV per path at every surface date.
+"""Run a Strategy on the parent's simulated paths from a close: the fund's NAV per path at every surface date.
 
 Two passes. A dry run on one path (the forward, no option values) collects the dates the fund needs: its trade dates
 and the expiry of every call it holds or sells. Expiries must therefore follow from the dates alone, never from the
@@ -22,6 +22,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
+from vol_fitter.etf.dates import ex_sessions, live_calls, trade_dates
 from vol_fitter.etf.grid import Carry
 from vol_fitter.etf.nav import Fund
 from vol_fitter.etf.strategy import Strategy, StrategyError
@@ -192,30 +193,8 @@ class _Run:
 
 
 def _start(strategy: Strategy, carry: Carry, session) -> list[Position]:
-    out = []
-    for c in strategy.portfolio():
-        expiry = session(c.expiry)
-        if expiry <= carry.asof:
-            raise StrategyError(f"today's book has a call expiring {c.expiry}, on or before {carry.asof}")
-        out.append(Position(float(c.units), float(c.strike) * carry.spot, expiry))
-    return out
-
-
-def trade_dates(strategy: Strategy, asof: date, surface: list[date], session) -> list[date]:
-    """The strategy's trade dates moved to sessions, strictly between today and the last surface date."""
-    last = max(surface)
-    moved = {session(d) for d in strategy.trade_dates(asof, last)}
-    return sorted(d for d in moved if asof < d < last)
-
-
-def ex_sessions(distributions, asof: date, surface: list[date], session) -> dict[date, float]:
-    """{session: cash} for the dividends going ex in (asof, last surface date], moved to sessions."""
-    out: dict[date, float] = {}
-    for d, cash in distributions:
-        s = session(d)
-        if asof < s <= max(surface):
-            out[s] = out.get(s, 0.0) + float(cash)
-    return out
+    return [Position(float(c.weight), float(c.strike), session(c.expiry))
+            for c in live_calls(strategy, carry.asof, session)]
 
 
 def dates_needed(strategy: Strategy, carry: Carry, surface: list[date], session,
@@ -233,8 +212,7 @@ def dates_needed(strategy: Strategy, carry: Carry, surface: list[date], session,
 
 def run_strategy(strategy: Strategy, fund: Fund, carry: Carry, trades: list[date], surface: list[date],
                  session, distributions=(), price: float | None = None) -> StrategyRun:
-    """distributions: (ex-date, cash per share) in the fund's price `price` (default: the script's own)."""
-    price = strategy.price if price is None else price
+    """distributions: (ex-date, cash per share) in the fund's price today, `price`."""
     cash = ex_sessions(distributions, carry.asof, surface, session)
     if cash and price is None:
         raise StrategyError("dividends to pay need the fund's price today")

@@ -42,6 +42,7 @@ quotes.
 | `scripts/snap_and_price.py` | Snaps a live chain, prices it (forwards, implied vol, Greeks), persists everything to MySQL. |
 | `scripts/publish_excel_contract.py` | Creates or refreshes the read-only `xl_*` views the SnM workbook loads (fits, rates, repos, calendars). The only way to change them: edit `db/excel_contract.py`, then run this. |
 | `scripts/coupling_study.py` | Fits the multi-expiry coupling to one snapshot's monthlies (variants A: fixed skew, B: state-dependent skew); per-step CSVs, run comparison and smile/surface plots under `out/coupling/`. Read-only. |
+| `scripts/close_probe.py` | Prints LSEG's candidate closing-price fields side by side, to pick `CLOSE_FIELD`. Writes nothing. |
 | `scripts/mask_bench.py` | Masking test bench: hides well-quoted wings, refits, and scores how well each fit method recovers them. Read-only. |
 
 ```
@@ -74,6 +75,10 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
   and so do fits of names priced as American (Force European off, on the
   Underlyings tab). Needs the carry service from the
   carry_rlhf project running (`python -m carry_rlhf.service`).
+- **Coupled**: ETFs whose surface is modelled from a parent's fit by a strategy
+  script (`strategies/<name>.py`), from the last close of both. Get closes,
+  pick the parent fit, run; a fund with anything missing is on hold and says
+  why. See `docs/plans/coupled_production_plan.md`.
 - **Logs**: recent server log lines (in memory, cleared on restart).
 
 Because the repo lives on Google Drive (which can't hold `node_modules`),
