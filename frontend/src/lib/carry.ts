@@ -1,45 +1,62 @@
-// Dividends tab: the three curves side by side, the one being edited, and what a forward's miss does to call and put vols.
+// Dividends tab: the curves side by side, the one being edited, and what a forward's miss does to call and put vols.
 import type { CarryDiv, CarryGuess, CarryMark, CarryMarket, CarrySchedule, DivKind, MarkedDiv, StartedFrom } from "../types";
 import { fmtDay } from "./rates";
 
-export type Curve = Exclude<StartedFrom, "mark">;
-export const CURVE_NAMES: Record<StartedFrom, string> = { lseg: "1 LSEG", forwards: "2 Forwards", rlhf: "3 RLHF", mark: "Last contributed" };
+export type Curve = Exclude<StartedFrom, "manual">;
+export const CURVE_NAMES: Record<StartedFrom, string> = { mark: "Last contributed", lseg: "1 LSEG", forwards: "2 Forwards", rlhf: "3 RLHF", manual: "nothing" };
 
-/** One dividend: what the curves say and what the user has set. Curves never move a date, so they share the row. */
+/** One dividend: what each curve says and what the user has set. Curves 2 and 3 never move a date. */
 export interface DivRow {
   key: string; kind: DivKind; basis: string;
-  lsegDate: string | null; lseg: number | null; forwards: number | null; rlhf: number | null;
+  lsegDate: string | null; lseg: number | null;                           // null: not on LSEG's list
+  mark: MarkedDiv | null;                                                 // as contributed
+  forwards: number | null; rlhf: number | null;
   date: string; amount: number; locked: boolean;
   from: { date: string; amount: number } | null;                          // where it started; null: added by the user
 }
 
-export function rowsFrom(curve: Curve, schedule: CarrySchedule, guess: CarryGuess | null, rlhf: CarryDiv[]): DivRow[] {
-  return schedule.dividends.map((d, i) => {
-    const row = { key: `d${i}`, kind: d.kind, basis: d.basis, lsegDate: d.ex_date, lseg: d.amount, forwards: guess?.dividends[i]?.amount ?? null,
-      rlhf: rlhf[i]?.amount ?? null, date: d.ex_date, locked: d.fixed };
-    return begin({ ...row, amount: row[curve] ?? d.amount, from: null });
-  });
-}
-const begin = (r: DivRow): DivRow => ({ ...r, from: { date: r.date, amount: r.amount } });
-
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
 const SAME_DIVIDEND = 21;         // days: LSEG's date for a dividend can shift a little between fetches
 
-/** A contribution laid over today's schedule. Each dividend keeps the contributed amount, and its date if that was moved.
- *  LSEG wins where it has since announced one, and for dividends beyond what was contributed; paid ones drop out. */
-export function rowsFromMark(mark: CarryMark, schedule: CarrySchedule, guess: CarryGuess | null, rlhf: CarryDiv[]): DivRow[] {
-  const left = mark.dividends.filter((d) => d.ex_date > schedule.market.trade_date);
-  const rows = rowsFrom("lseg", schedule, guess, rlhf).map((r) => {
-    const near = left.filter((d) => d.lseg_ex_date && days(d.lseg_ex_date, r.lsegDate!) <= SAME_DIVIDEND)
-      .sort((a, b) => days(a.lseg_ex_date!, r.lsegDate!) - days(b.lseg_ex_date!, r.lsegDate!))[0];
-    if (!near) return r;
-    left.splice(left.indexOf(near), 1);
-    const moved = near.ex_date !== near.lseg_ex_date;
-    if (r.kind === "announced" && !(near.kind === "announced" && (moved || near.amount !== near.lseg_amount))) return r;
-    return begin({ ...r, amount: near.amount, date: moved ? near.ex_date : r.date });
-  });
-  return [...rows, ...left.map((d, i): DivRow => ({ key: `c${i}`, kind: "manual", basis: d.kind === "manual" ? "added by you" : "no longer in LSEG's schedule",
-    lsegDate: null, lseg: null, forwards: null, rlhf: null, date: d.ex_date, amount: d.amount, locked: false, from: null }))].sort((a, b) => a.date.localeCompare(b.date));
+/** LSEG's dividends with a contribution's beside them, and the ones only the contribution has. Paid ones drop out. */
+export function dividendRows(schedule: CarrySchedule, mark: CarryMark | null, rlhf: CarryDiv[]): DivRow[] {
+  const left = (mark?.dividends ?? []).filter((d) => d.ex_date > schedule.start), found = new Map<string, MarkedDiv>();
+  // First by the LSEG date each was contributed under, then dividends typed in before LSEG listed them.
+  for (const dateOf of [(d: MarkedDiv) => d.lseg_ex_date, (d: MarkedDiv) => (d.lseg_ex_date ? null : d.ex_date)])
+    for (const { ex_date } of schedule.dividends) {
+      if (found.has(ex_date)) continue;
+      const near = left.filter((d) => dateOf(d) && days(dateOf(d)!, ex_date) <= SAME_DIVIDEND).sort((a, b) => days(dateOf(a)!, ex_date) - days(dateOf(b)!, ex_date))[0];
+      if (near) { found.set(ex_date, near); left.splice(left.indexOf(near), 1); }
+    }
+  const listed = schedule.dividends.map((d, i): DivRow => ({ key: `d${i}`, kind: d.kind, basis: d.basis, lsegDate: d.ex_date, lseg: d.amount, mark: found.get(d.ex_date) ?? null,
+    forwards: null, rlhf: rlhf[i]?.amount ?? null, date: d.ex_date, amount: d.amount, locked: d.fixed, from: null }));
+  const own = left.map((d, i): DivRow => ({ key: `c${i}`, kind: "manual", basis: d.kind === "manual" ? "added by you" : "no longer on LSEG's list", lsegDate: null, lseg: null, mark: d,
+    forwards: null, rlhf: null, date: d.ex_date, amount: d.amount, locked: false, from: null }));
+  return byDate([...listed, ...own]);
+}
+const byDate = (rows: DivRow[]) => rows.sort((a, b) => a.date.localeCompare(b.date));
+
+const movedOn = (d: MarkedDiv) => d.ex_date !== d.lseg_ex_date;
+/** LSEG has announced this dividend since it was contributed, and it isn't one the user set against an announcement. */
+export const announcedSince = (r: DivRow) => r.kind === "announced" && !!r.mark && !(r.mark.kind === "announced" && (movedOn(r.mark) || r.mark.amount !== r.mark.lseg_amount))
+  && (r.mark.amount !== r.lseg || r.mark.ex_date !== r.lsegDate);
+
+/** The rows as one curve has them. Last contributed keeps the contributed amounts, and dates that were moved; LSEG fills in what it has
+ *  announced since and dividends beyond the contribution. */
+export function startAt(curve: Curve, rows: DivRow[]): DivRow[] {
+  return byDate(rows.filter((r) => curve !== "lseg" || r.lsegDate).map((r) => {
+    const m = curve === "lseg" || announcedSince(r) ? null : r.mark;
+    const date = m && (movedOn(m) || !r.lsegDate) ? m.ex_date : r.lsegDate ?? r.date;
+    const amount = (curve === "forwards" ? r.forwards : curve === "rlhf" ? r.rlhf : null) ?? m?.amount ?? r.lseg ?? r.amount;
+    return { ...r, date, amount, from: r.lsegDate || r.mark ? { date, amount } : null };
+  }));
+}
+
+/** What a fit to the forwards starts from, and its answer put back on the same rows. */
+export const fitStart = (rows: DivRow[]) => rows.filter((r) => r.amount > 0);
+export function withFit(rows: DivRow[], start: DivRow[], guess: CarryGuess): DivRow[] {
+  const got = new Map(fitStart(start).map((r, i) => [r.key, guess.dividends[i]?.amount ?? null]));
+  return rows.map((r) => ({ ...r, forwards: got.get(r.key) ?? null }));
 }
 
 /** Rows as they are saved. A dividend struck out (amount 0) is kept as such, so it doesn't come back from LSEG's schedule. */
@@ -48,8 +65,12 @@ export const toMarked = (rows: DivRow[]): MarkedDiv[] => rows.filter((r) => r.ls
   edited: !r.from || r.from.date !== r.date || r.from.amount !== r.amount }));
 export const paid = (rows: { date: string; amount: number }[]) => rows.filter((r) => r.amount > 0).map((r) => ({ ex_date: r.date, amount: r.amount }));
 
-export const repoFrom = (curve: Curve, m: CarryMarket, guess: CarryGuess | null, rlhf: number | null) =>
-  (curve === "forwards" ? guess?.repo : curve === "rlhf" ? rlhf : null) ?? m.discount_spread;
+/** Where a dividend typed in next to these most likely goes: one more step along, or a month out for the first. */
+export function nextDate(rows: DivRow[], tradingDays: string[]): string {
+  const [last, before] = rows.map((r) => r.date).sort().reverse(), step = !last ? 30 : before && days(last, before) > SAME_DIVIDEND ? days(last, before) : 91;
+  const want = new Date(Date.parse(last ?? tradingDays[0]) + step * 864e5).toISOString().slice(0, 10);
+  return tradingDays.find((d) => d >= want) ?? tradingDays[tradingDays.length - 1];
+}
 
 /** An amount to the nearest hundredth of a cent, which is as fine as anyone pays. */
 export const cents = (x: number) => Math.round(x * 1e4) / 1e4;
@@ -82,5 +103,5 @@ export const fmtAmount = (x: number | null) => (x == null ? "—" : x.toFixed(x 
 
 export function marketText(m: CarryMarket): string {
   const curve = `${m.curve_name} ${fmtDay(m.curve_market_ts)} ${m.curve_source === "daily" ? "close" : m.curve_market_ts.slice(11, 16)}`;
-  return `${curve} · discounting ${bpText(m.discount_spread)} · ${m.american ? "American" : "European"} options${m.style_known ? "" : " (assumed from the RIC)"}`;
+  return `${curve} · discounting ${bpText(m.discount_spread)}${m.spread_later ? " (first marked after this snap)" : ""} · ${m.american ? "American" : "European"} options${m.style_known ? "" : " (assumed from the RIC)"}`;
 }

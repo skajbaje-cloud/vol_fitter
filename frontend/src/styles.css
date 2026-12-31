@@ -417,13 +417,14 @@ input::placeholder { color: var(--text-muted); }
 .slide { display: flex; align-items: center; gap: 8px; }
 .slide .date { width: 122px; font-size: 12px; flex: none; } .slide .date.moved { color: var(--accent-text); }
 .slide .num-input { width: 66px; flex: none; text-align: right; }
+.slide .date-input { width: 122px; flex: none; padding: 3px 5px; font-size: 12px; }
 .tick-slider { position: relative; flex: 1; min-width: 96px; padding-bottom: 7px; }
 .tick-slider input { display: block; width: 100%; margin: 0; padding: 0; border: none; background: none; accent-color: var(--accent); }
 .ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; }
 .ticks i { position: absolute; top: 0; width: 1px; height: 5px; background: var(--text-muted); }
 .ticks i.strong { width: 2px; height: 7px; margin-left: -1px; background: var(--text-secondary); }
 .icon-btn.lock { color: var(--text-muted); } .icon-btn.lock[aria-pressed="true"] { color: var(--warning-text); }
-.div-foot { padding: 8px 10px 10px; border-top: 1px solid var(--border); }
+.div-foot { display: flex; align-items: center; gap: 14px; padding: 8px 10px 10px; border-top: 1px solid var(--border); }
 .off { opacity: 0.45; } .off small { text-transform: none; letter-spacing: 0; }
 .off-note { border-top: 1px solid var(--border); border-bottom: none; }
 .mono-cells td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
