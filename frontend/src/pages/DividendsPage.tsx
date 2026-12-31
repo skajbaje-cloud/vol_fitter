@@ -12,12 +12,17 @@ import type { NameOut, StartedFrom } from "../types";
 const STARTED: Record<StartedFrom, string> = { mark: "the last contribution", lseg: "LSEG's list", forwards: "the fit to forwards", rlhf: "the RLHF curve", manual: "nothing" };
 const clock = (d: Date) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
+/** Ex-dates and the day a snap counts from follow New York, so other markets wait until theirs are built. */
+const isUs = (n: NameOut) => (n.timezone ? n.timezone === "America/New_York" : (n.currency ?? "USD") === "USD");
+const LATER = "Not US: to be built later, needs their own trading days";
+
 /** Dividends: get LSEG's list or type your own, contribute it, and check the latest contribution against the latest snap. */
 export function DividendsPage({ names }: { names: NameOut[] }) {
-  const [name, setName] = useState(names[0]?.name ?? "");
+  const us = names.filter(isUs), others = names.filter((n) => !isUs(n));
+  const [name, setName] = useState(us[0]?.name ?? "");
   const [expiry, setExpiry] = useState("");
-  const rec = names.find((n) => n.name === name), latest = rec?.last_snapshot_ts ?? null;
-  useEffect(() => { if (names.length && !rec) setName(names[0].name); }, [names, rec]);          // e.g. the name was deleted
+  const rec = us.find((n) => n.name === name), latest = rec?.last_snapshot_ts ?? null;
+  useEffect(() => { if (us.length && !rec) setName(us[0].name); }, [names, rec]);          // e.g. the name was deleted
   const d = useDividends(name, latest), { data, rows, guess, from, busy } = d;
 
   const schedule = data?.schedule, snap = data?.snap ?? null;
@@ -60,7 +65,11 @@ export function DividendsPage({ names }: { names: NameOut[] }) {
     <div className="side-stack">
       <div className="toolbar">
         <label className="field"><span className="field-label">Underlying</span>
-          <select value={name} onChange={(e) => { setName(e.target.value); setExpiry(""); }}>{names.map((n) => <option key={n.name}>{n.name}</option>)}</select></label>
+          <select value={name} onChange={(e) => { setName(e.target.value); setExpiry(""); }}>
+            {us.map((n) => <option key={n.name}>{n.name}</option>)}
+            {others.length > 0 && <optgroup label={LATER} disabled>{others.map((n) => <option key={n.name} disabled>{n.name}</option>)}</optgroup>}
+          </select></label>
+        {others.length > 0 && <span className="toolbar-text">US names only for now. The {others.length} others are greyed out: we have to build their markets' trading days later.</span>}
         <span className="spacer" />
         {schedule && <button type="button" className={schedule.fetched_ts ? "btn-secondary" : "btn"} disabled={!!busy || askedToday} onClick={d.fetchLseg}
           title={askedToday ? "Available again tomorrow" : askedAt ? `Last fetched ${askedAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : undefined}>

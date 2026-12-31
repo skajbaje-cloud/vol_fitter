@@ -10,7 +10,7 @@ For US names this replaces the draft `dividends_tab_plan.md` (branch `claude/div
 
 | Topic | Decision |
 |---|---|
-| Names | The US names already in vol_fitter. You'll add SPX and TSLA later; nothing here depends on them. |
+| Names | The US names already in vol_fitter. You'll add SPX and TSLA later; nothing here depends on them. **To build later:** the other markets, greyed out on the Dividends tab until then. They need their own trading days, local time for a snap's day, a rate curve and a discounting spread per currency |
 | Curve | SOFR zero curve from LSEG, one setting per currency |
 | Rate snaps | 10:15 and 15:15 New York |
 | Discounting | SOFR + a discounting spread you mark, one per currency for now, stored by clearing house (OCC) |
