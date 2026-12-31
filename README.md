@@ -65,7 +65,8 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
   it back.
 - **Rates**: the SOFR zero curve snapped from LSEG, and the discounting spread
   you mark over it from index box spreads.
-- **Dividends**: get a name's dividends from LSEG, or type them in, and
+- **Dividends** (US names only; other markets are greyed out until their
+  trading days are built): get a name's dividends from LSEG, or type them in, and
   contribute them with a repo; no snapshot, rate curve or spread is needed.
   The latest contribution is then checked against the latest snapshot, on
   sliders under its call and put vols, and fitted to its implied forwards.
