@@ -8,7 +8,7 @@ from sqlalchemy import insert, select
 from vol_fitter.carry.models import CarryMark, MarkedDiv
 from vol_fitter.db.schema_carry import carry_mark_divs, carry_marks
 
-_COLS = ("mark_id", "name_id", "snapshot_ts", "curve_snap_id", "discount_mark_id", "level", "repo", "started_from", "entered_ts", "note")
+_COLS = ("mark_id", "name_id", "snapshot_ts", "repo", "started_from", "entered_ts", "note")
 _DIV_COLS = ("ex_date", "amount", "kind", "lseg_ex_date", "lseg_amount", "edited")
 
 
@@ -26,7 +26,7 @@ class CarryQueriesMixin:
         return int(mark_id)
 
     def list_carry_marks(self, name_id: int, limit: int = 100) -> list[CarryMark]:
-        """The one for the newest snap comes first."""
+        """The latest comes first: it applies to the newest snap and later ones."""
         return self._carry_marks(name_id, limit)
 
     def carry_mark_in_force(self, name_id: int, snapshot_ts: datetime) -> CarryMark | None:

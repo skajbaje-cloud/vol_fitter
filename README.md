@@ -65,10 +65,13 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
   it back.
 - **Rates**: the SOFR zero curve snapped from LSEG, and the discounting spread
   you mark over it from index box spreads.
-- **Dividends**: a name's dividends and repo on sliders, under its call and
-  put vols, started from LSEG's schedule or its implied forwards. Contributing
-  saves them; only names priced as American (Force European off, on the
-  Underlyings tab) use them in fits. Needs the carry service from the
+- **Dividends**: get a name's dividends from LSEG, or type them in, and
+  contribute them with a repo; no snapshot, rate curve or spread is needed.
+  The latest contribution is then checked against the latest snapshot, on
+  sliders under its call and put vols, and fitted to its implied forwards.
+  A contribution applies from the name's latest snapshot on. Excel uses it,
+  and so do fits of names priced as American (Force European off, on the
+  Underlyings tab). Needs the carry service from the
   carry_rlhf project running (`python -m carry_rlhf.service`).
 - **Logs**: recent server log lines (in memory, cleared on restart).
 

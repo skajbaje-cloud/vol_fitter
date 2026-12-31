@@ -1,7 +1,7 @@
 """Dividends and repo contributed from the Dividends tab. Rows are only ever added; the div repo tables are separate.
 
-In force for a snap: the mark made on the newest snap at or before it, the last entered on a tie. Dividends and repo
-carry over to later snaps; `level` belongs to the mark's own snap and is solved again on others.
+A contribution depends on no curve, spread or stock level. It applies from the name's newest snap when it was entered, so
+in force for a snap is the mark with the newest snapshot_ts at or before it, the last entered on a tie.
 """
 from __future__ import annotations
 
@@ -15,12 +15,13 @@ carry_marks = Table(
     metadata,
     Column("mark_id", Integer, primary_key=True, autoincrement=True),
     Column("name_id", Integer, ForeignKey("names.name_id"), nullable=False),
-    Column("snapshot_ts", DateTime, nullable=False),           # the snap it was judged on
-    Column("curve_snap_id", Integer, ForeignKey("rate_curve_snaps.snap_id"), nullable=False),
-    Column("discount_mark_id", Integer, ForeignKey("discount_spread_marks.mark_id"), nullable=False),
-    Column("level", DOUBLE, nullable=False),                   # starting stock level on that snap, solved from forwards
+    Column("snapshot_ts", DateTime, nullable=False),           # applies from here on; the day it was entered, for a name with no snaps
+    # What marks entered in December 2026 were checked on. Nothing reads or fills these three now.
+    Column("curve_snap_id", Integer, ForeignKey("rate_curve_snaps.snap_id")),
+    Column("discount_mark_id", Integer, ForeignKey("discount_spread_marks.mark_id")),
+    Column("level", DOUBLE),
     Column("repo", DOUBLE, nullable=False),                    # over the rate curve, continuously compounded, decimal
-    Column("started_from", String(16), nullable=False),        # lseg | forwards | rlhf | mark
+    Column("started_from", String(16), nullable=False),        # lseg | forwards | rlhf | mark | manual
     Column("entered_ts", DateTime, nullable=False),
     Column("note", String(255)),
     Index("ix_carry_marks_name_snap", "name_id", "snapshot_ts"),

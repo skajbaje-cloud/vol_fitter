@@ -71,7 +71,7 @@ def am(repo):
         repo.upsert_maturity_params(pd.DataFrame([dict(name_id=nid, snapshot_ts=ts, expiry_date=f.expiry_date, T=f.T, forward=f.forward,
                                                        discount_factor=f.discount_factor) for f in fwds]))
         repo.insert_quotes(q.drop(columns=["forward", "discount_factor"]).assign(name_id=nid, snapshot_ts=ts))
-    repo.save_carry_mark(CarryMark(nid, TS, 1, 1, LEVEL, REPO, "lseg", DIVS))
+    repo.save_carry_mark(CarryMark(nid, TS, REPO, "lseg", DIVS))
     return nid, truth
 
 

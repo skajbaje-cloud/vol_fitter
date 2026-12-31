@@ -40,14 +40,14 @@ def views(repo):
     curve = repo.save_rate_curve(CurveDef("INR", "TEST", "I{tenor}=", tuple(t for t, _ in TENORS), enabled=False))
     repo.save_rate_snap(curve, _snap(datetime(2026, 12, 21, 6), date(2026, 12, 18), (0.04, 0.045, 0.05)))
     repo.save_rate_snap(curve, _snap(datetime(2026, 12, 24, 6), date(2026, 12, 23), (0.041, 0.046, 0.051)))
-    mark = repo.save_spread_mark(SpreadMark("INR", "OCC", datetime(2026, 12, 24, 13), SPREAD))
+    repo.save_spread_mark(SpreadMark("INR", "OCC", datetime(2026, 12, 24, 13), SPREAD))
     ids = {n: repo.get_or_create_name_id(NameRecord(name=n, chain_ric=f"0#{n}", currency=c, timezone=z)) for n, c, z in
            (("XLM1", "INR", "Asia/Kolkata"), ("XLM2", "INR", "Asia/Kolkata"), ("XLC1", "INR", "Asia/Kolkata"), ("XLA1", "AUD", "Australia/Sydney"), ("XLA2", "AUD", "Australia/Sydney"))}
     for n, ts in ((n, ts) for n in ids for ts in (EARLY, LATE)):
         repo.upsert_snapshot(SnapshotRecord(ids[n], ts, spot=SPOT))
     near, far = (NEAR - LATE.date()).days / 365, (FAR - LATE.date()).days / 365
     df = np.exp(-0.047 * near)                                          # SOFR 4.5% and the 0.2% spread
-    repo.save_carry_mark(CarryMark(ids["XLC1"], LATE, curve, mark, LEVEL, REPO, "lseg",
+    repo.save_carry_mark(CarryMark(ids["XLC1"], LATE, REPO, "lseg",
                                    tuple(MarkedDiv(d, a, "manual", None, None, True) for d, a in DIVS)))
     repo.upsert_maturity_params(pd.DataFrame([
         _fit(ids["XLC1"], EARLY, NEAR, 100.9, 0.99),

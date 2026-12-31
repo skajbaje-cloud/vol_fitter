@@ -222,16 +222,20 @@ export interface CarryMarket {
   spot: number | null; currency: string;
   curve_name: string; curve_snap_id: number; curve_market_ts: string; curve_source: "live" | "daily";
   discount_mark_id: number; discount_spread: number;                       // at one year; repo starts here
+  spread_later: boolean;                                                   // first marked after this snap
   american: boolean; style_known: boolean;
 }
 export interface CarryExpiry { expiry: string; T: number }                 // T: the stored business time vols are quoted on
 export interface CarrySchedule {
-  name: string; snapshot_ts: string; fetched_ts: string | null;            // UTC; null: never fetched from LSEG
+  name: string; start: string; fetched_ts: string | null;                  // start: New York day, dividends go ex after it. UTC; null: never fetched from LSEG
   asked_ts?: string | null;                                                // UTC, when LSEG last answered, changed or not
-  dividends: CarryDiv[]; event_version_id: number | null; dps_version_id: number | null;
-  market: CarryMarket; expiries: CarryExpiry[]; trading_days: string[];
+  dividends: CarryDiv[]; trading_days: string[]; repo: number;             // where repo starts
 }
-export interface CarryForward { expiry: string; forward: number; error: number; model: number; lseg: number; n_pairs: number }
+/** What dividends and repo are checked against. */
+export interface CarrySnap { name: string; snapshot_ts: string; market: CarryMarket; expiries: CarryExpiry[] }
+export interface CarryForward { expiry: string; forward: number; error: number; model: number; n_pairs: number }
+/** A curve on a snap: the stock level it starts from, and its forward at every expiry. */
+export interface CarryLevel { level: number; forwards: { expiry: string; model: number }[] }
 export interface CarryGuess {
   name: string; snapshot_ts: string; level: number; repo: number; repo_error: number;
   dividends: CarryDiv[]; forwards: CarryForward[];
@@ -250,17 +254,12 @@ export interface CarryVols {
 }
 /** Dividends and repo contributed earlier; never changed once saved. */
 export interface MarkedDiv { ex_date: string; amount: number; kind: DivKind; lseg_ex_date: string | null; lseg_amount: number | null; edited: boolean }
-export type StartedFrom = "lseg" | "forwards" | "rlhf" | "mark";
+export type StartedFrom = "lseg" | "forwards" | "rlhf" | "mark" | "manual";
 export interface CarryMark {
-  mark_id: number; snapshot_ts: string; market_ts: string; curve_snap_id: number; discount_mark_id: number;
-  level: number; repo: number; started_from: StartedFrom;
+  mark_id: number; snapshot_ts: string; repo: number; started_from: StartedFrom;     // applies from this snap on
   dividends: MarkedDiv[]; note: string | null; entered_ts: string;
-  in_force: boolean;              // for the snap on screen
 }
-export interface CarryMarkIn {
-  snapshot_ts: string; curve_snap_id: number; discount_mark_id: number; level: number; repo: number;
-  started_from: StartedFrom; dividends: MarkedDiv[]; note: string;
-}
+export interface CarryMarkIn { repo: number; started_from: StartedFrom; dividends: MarkedDiv[]; note: string }
 export interface DivFetch { name: string; status: "new" | "unchanged" | "failed"; detail: string }
 
 /** One line on the Plots chart: which smile, drawn how. */

@@ -106,8 +106,7 @@ export function App() {
     coupled: () => <CoupledPage />,
     divrepo: () => (names!.length ? <DivRepoPage names={names!} /> : <div className="muted empty">No names registered yet.</div>),
     rates: () => <RatesPage />,
-    dividends: () => (snapped.length ? <DividendsPage names={snapped} />
-      : <div className="muted empty">No priced snapshots yet. Take one from the Underlyings tab.</div>),
+    dividends: () => (names!.length ? <DividendsPage names={names!} /> : <div className="muted empty">No names registered yet.</div>),
     logs: () => <LogsPage />,
   };
 

@@ -31,9 +31,15 @@ async def body_of(request: Request) -> bytes:
 
 
 @router.get("/{name}/schedule")
-def schedule(name: str, snapshot_ts: datetime, carry: CarryService = Depends(get_carry)) -> Response:
-    """Curve 1, with the rates the snap is priced on."""
-    return _json(lambda: carry.get("schedule", name, snapshot_ts=snapshot_ts.isoformat()))
+def schedule(name: str, snapshot_ts: datetime | None = None, carry: CarryService = Depends(get_carry)) -> Response:
+    """Curve 1: LSEG's dividends from today, or from the day of the snap they will be checked against."""
+    return _json(lambda: carry.get("schedule", name, **({"snapshot_ts": snapshot_ts.isoformat()} if snapshot_ts else {})))
+
+
+@router.get("/{name}/snap")
+def snap(name: str, snapshot_ts: datetime, carry: CarryService = Depends(get_carry)) -> Response:
+    """The rates and expiries a snap gives to check dividends against."""
+    return _json(lambda: carry.get("snap", name, snapshot_ts=snapshot_ts.isoformat()))
 
 
 @router.get("/{name}/rlhf")
