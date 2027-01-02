@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from vol_fitter import config
 from vol_fitter.carry.marked import marked_carry
@@ -295,6 +296,52 @@ def test_with_no_snapshot_that_day_it_is_stored_at_the_close(repo, fund, script,
     rows = repo.fetch_maturity_params(kid, at)
     assert repo.fetch_snapshot(kid, at)["status"] == "coupled" and (rows["forward"] == rows["fit_forward"]).all()
     assert run_coupled(repo, "CPN.O").snapshot_ts == at                                     # again: the same place
+
+
+def test_a_stored_run_replaces_the_whole_surface(repo, fund, script):
+    kid = repo.get_or_create_name_id(NameRecord(name="CPR.O", chain_ric="0#CPR*.U", currency="XCP", timezone=NY, parent_name="CPQ.O"))
+    repo.save_closes(kid, {CLOSE: FUND})
+    repo.save_carry_mark(CarryMark(kid, ny(2026, 12, 31, 0, 0), 0.0, "manual", ()))
+
+    def run(drop: bool, write: bool = True):
+        script(every="month", source=SCRIPT + f"    drop_first_month = {drop}\n")
+        (config.STRATEGY_DIR / "CPR_O.py").write_text((config.STRATEGY_DIR / "CPG_O.py").read_text())
+        ts = run_coupled(repo, "CPR.O", write=write).snapshot_ts
+        return ts, repo.fetch_maturity_params(kid, ts).sort_values("expiry_date").set_index("expiry_date")
+
+    at_close, rows = run(drop=False)                                                        # no snapshot that day: at the close
+    assert rows.index.tolist() == MONTHLIES[:6]
+    assert run(drop=True, write=False)[1].equals(rows)                                      # a preview leaves the stored one alone
+    _, rows = run(drop=True)
+    assert rows.index.tolist() == MONTHLIES[1:6] and rows["fit_ts"].nunique() == 1          # January was the run's own: gone
+
+    own = ny(2026, 12, 30, 10, 15)                                                          # a snapshot fitted to its quotes before
+    january = dict(name_id=kid, snapshot_ts=own, instrument="R50", expiry_date=MONTHLIES[0])
+    repo.upsert_snapshot(SnapshotRecord(kid, own, spot=51.9))
+    repo.insert_quotes(pd.DataFrame([dict(january, strike=50.0, T=11 / 252, is_call=True, bid=2.1, ask=2.3)]))
+    repo.upsert_fit_quotes(pd.DataFrame([dict(january, delta=0.7, u=0.5, excluded=False)]))
+    repo.upsert_maturity_params(pd.DataFrame([dict(name_id=kid, snapshot_ts=own, expiry_date=MONTHLIES[0], T=11 / 252, forward=51.7, discount_factor=0.99,
+                                                   sigma_atm=0.3, fit_status="ok", fit_method="joint", pct_inside=0.4, n_fit_quotes=1, n_outliers=3, fit_objective=9.0)]))
+    quote_fit = ["pct_inside", "n_fit_quotes", "n_outliers", "fit_objective"]
+    ts, rows = run(drop=False)
+    assert ts == own and rows.index.tolist() == MONTHLIES[:6] and (rows["fit_method"] == "coupled").all()
+    assert rows[quote_fit].isna().all(axis=None) and repo.fetch_fit_quotes(kid, own).empty
+    _, rows = run(drop=True)
+    assert rows.index.tolist() == MONTHLIES[:6] and rows["fit_ts"].nunique() == 1           # January was snapped: it stays, unfitted
+    fitted = [c for c in rows.columns if c not in ("id", "name_id", "snapshot_ts", "T", "forward", "discount_factor")]
+    assert rows.loc[MONTHLIES[0], fitted].isna().all() and rows.loc[MONTHLIES[1:6], "fit_status"].eq("ok").all()
+    assert rows.loc[MONTHLIES[0], ["forward", "discount_factor"]].tolist() == [51.7, 0.99] and len(repo.fetch_quotes(kid, own)) == 1
+    assert repo.fetch_maturity_params(kid, at_close)["expiry_date"].nunique() == 5          # another snapshot's surface: untouched
+
+    with pytest.raises(IntegrityError):                                                     # a write that fails leaves the old one whole
+        repo.replace_fit(kid, own, pd.DataFrame([dict(name_id=kid, snapshot_ts=own, expiry_date=None, sigma_atm=0.1)]))
+    assert repo.fetch_maturity_params(kid, own).sort_values("expiry_date").set_index("expiry_date").equals(rows)
+    app = create_app(runners={"fit": lambda p: []}, frontend_dist=config.OUT_DIR / "none")
+    app.dependency_overrides[get_repo] = lambda: repo
+    with TestClient(app) as client:
+        smile = lambda e: client.get("/api/smile", params={"name": "CPR.O", "snapshot_ts": own.isoformat(), "expiry": str(e)})
+        assert smile(MONTHLIES[0]).status_code == 200 and smile(MONTHLIES[0]).json()["params"]["fit_status"] is None
+        assert smile(MONTHLIES[1]).json()["params"]["fit_status"] == "ok"
 
 
 class FakeLseg:

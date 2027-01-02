@@ -15,7 +15,8 @@ GPIQ (parent QQQ) is the first; later funds use the parent they actually trade (
    the SOFR curve and the marked spread, as of that close.
 4. **Calls.** The ones in the script that are open at the close, then a simulated sale on every later date of the rule.
 5. **Result.** Stored as the fund's fit on its own newest snapshot of the close's day, or at the close (16:00 New York)
-   if it has none. `fit_method = 'coupled'`, `forward_source = 'marked'`. Files go to `out/coupled/<name>/`.
+   if it has none. `fit_method = 'coupled'`, `forward_source = 'marked'`. Files go to `out/coupled/<name>/`. A run replaces
+   the whole fit there: an expiry it doesn't cover is left without one, never with an earlier run's.
 
 Nothing is filled in. A run is **on hold**, with the reason in the table, when any of these is missing or wrong: a shared
 close, the parent's fit, the script or its `book_date`, a sale since `book_date`, dividends and repo, a rate curve, or
