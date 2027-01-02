@@ -140,18 +140,19 @@ def stored_at(repo: VolFitterRepository, x: CoupledInputs) -> tuple[datetime, fl
 
 
 def _store(repo: VolFitterRepository, x: CoupledInputs, ts: datetime, spot: float, rows: list[dict]) -> None:
-    """The smile columns, with the fund's forwards at `spot`. A snapshot's own spot, quotes and implied forwards stay."""
+    """The smile columns, with the fund's forwards at `spot`, in place of any fit there. A snapshot's own spot, quotes and
+    implied forwards stay."""
     carry, common = x.fund_carry.at_spot(spot), {"name_id": x.rec.name_id, "snapshot_ts": ts}
     at_close = (repo.fetch_snapshot(x.rec.name_id, ts) or {}).get("status", "coupled") == "coupled"
     if at_close:
         repo.upsert_snapshot(SnapshotRecord(**common, spot=spot, status="coupled"))
-    out = []
+    out, fit_ts = [], datetime.now().replace(microsecond=0)
     for r in rows:
         F, P = carry.forward(r["expiry_date"]), carry.discount(r["expiry_date"])
         out.append({**r, **common, "fit_forward": F, "fit_discount_factor": P, **({"forward": F, "discount_factor": P} if at_close else {}),
-                    "fit_ts": datetime.now().replace(microsecond=0), "fit_status": "ok", "smile_quality_flag": "ok",
+                    "fit_ts": fit_ts, "fit_status": "ok", "smile_quality_flag": "ok",
                     "fit_method": "coupled", "forward_source": "marked"})
-    repo.upsert_maturity_params(pd.DataFrame(out))
+    repo.replace_fit(x.rec.name_id, ts, pd.DataFrame(out))
 
 
 def run_coupled_job(repo: VolFitterRepository, name: str, mode: str,

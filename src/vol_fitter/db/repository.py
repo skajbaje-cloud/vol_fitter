@@ -11,12 +11,13 @@ closing prices in close_queries.py (all mixed in).
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import date, datetime
 
 import pandas as pd
 from sqlalchemy import Table, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from vol_fitter.db import schema
 from vol_fitter.db.carry_queries import CarryQueriesMixin
@@ -73,7 +74,8 @@ class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixi
     def upsert_master_params(self, df: pd.DataFrame) -> int:
         return self._upsert_df(schema.master_params, df, key_cols=("name_id", "snapshot_ts"))
 
-    def _upsert_df(self, table: Table, df: pd.DataFrame, key_cols: tuple[str, ...]) -> int:
+    def _upsert_df(self, table: Table, df: pd.DataFrame, key_cols: tuple[str, ...], conn: Connection | None = None) -> int:
+        """conn: an open transaction to write in (None: its own)."""
         if df.empty:
             return 0
         # pymysql has no wire representation for NaN -- it must be NULL.
@@ -90,8 +92,8 @@ class VolFitterRepository(NameQueriesMixin, FitQueriesMixin, ScheduleQueriesMixi
             for c in table.columns
             if c.name in df.columns and c.name not in key_cols and not c.primary_key
         }
-        with self.engine.begin() as conn:
-            conn.execute(stmt.on_duplicate_key_update(**update_cols), records)
+        with nullcontext(conn) if conn is not None else self.engine.begin() as c:
+            c.execute(stmt.on_duplicate_key_update(**update_cols), records)
         logger.debug("Upserted %d rows into %s", len(records), table.name)
         return len(records)
 

@@ -4,10 +4,13 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 import pandas as pd
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, delete, func, select, update
 
 from vol_fitter.db import schema
 
+# maturity_params' key and what a snapshot writes there; every other column belongs to the fit.
+_SNAPPED = ("id", "name_id", "snapshot_ts", "expiry_date", "T", "forward", "discount_factor", "n_strikes_forward", "n_strikes_df",
+            "forward_fit_resid", "df_fit_resid")
 UNSOLVED = "unsolved"                # maturity_params.smile_quality_flag of a fit whose optimizer didn't converge
 
 
@@ -16,6 +19,21 @@ class FitQueriesMixin:
 
     def upsert_fit_quotes(self, df: pd.DataFrame) -> int:
         return self._upsert_df(schema.fit_quotes, df, key_cols=("name_id", "snapshot_ts", "instrument"))
+
+    def replace_fit(self, name_id: int, snapshot_ts: datetime, df: pd.DataFrame) -> int:
+        """Store df (maturity_params rows, one per expiry) as the snapshot's whole fit, leaving nothing of an earlier one.
+
+        An expiry not in df that was snapped (it has quotes) keeps its row without a fit; one that only a coupled run had
+        put there goes. Per-quote results go too: they are an earlier fit's. All in one transaction.
+        """
+        mp, fq, rq = schema.maturity_params, schema.fit_quotes, schema.raw_quotes
+        at = lambda t: and_(t.c.name_id == name_id, t.c.snapshot_ts == snapshot_ts)
+        snapped = select(rq.c.expiry_date).where(at(rq), rq.c.expiry_date == mp.c.expiry_date).correlate(mp).exists()
+        with self.engine.begin() as conn:
+            conn.execute(delete(mp).where(at(mp), mp.c.fit_method == "coupled", ~snapped))
+            conn.execute(update(mp).where(at(mp)).values({c.name: None for c in mp.columns if c.name not in _SNAPPED}))
+            conn.execute(delete(fq).where(at(fq)))
+            return self._upsert_df(mp, df, ("name_id", "snapshot_ts", "expiry_date"), conn)
 
     def fetch_fit_quotes(self, name_id: int, snapshot_ts: datetime, expiry_date: date | None = None) -> pd.DataFrame:
         fq = schema.fit_quotes
