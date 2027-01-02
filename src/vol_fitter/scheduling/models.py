@@ -34,6 +34,6 @@ class ScheduleRun:
     name: str
     scheduled_for_utc: datetime
     local_label: str | None
-    status: str                 # queued | skipped_busy | missed | done | failed
+    status: str                 # queued | skipped_busy | skipped_closed | missed | done | failed
     job_id: int | None
     reason: str | None

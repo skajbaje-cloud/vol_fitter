@@ -280,7 +280,7 @@ export interface ScheduleRun {
   name: string;
   scheduled_for_utc: string;
   local_label: string | null;
-  status: "queued" | "skipped_busy" | "missed" | "done" | "failed";
+  status: "queued" | "skipped_busy" | "skipped_closed" | "missed" | "done" | "failed";
   job_id: number | null;
   reason: string | null;
 }

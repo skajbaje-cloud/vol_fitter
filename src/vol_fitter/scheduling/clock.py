@@ -63,7 +63,7 @@ def firings_between(entry: ScheduleEntry, start_utc: datetime, end_utc: datetime
     return sorted(out, key=lambda f: f.fire_utc)
 
 
-def next_firing(entry: ScheduleEntry, now_utc: datetime, horizon_days: int = 8) -> Firing | None:
-    """The first firing after now_utc within horizon_days, or None."""
-    found = firings_between(entry, now_utc, now_utc + timedelta(days=horizon_days))
+def next_firing(entry: ScheduleEntry, now_utc: datetime, horizon_days: int = 8, find=firings_between) -> Firing | None:
+    """The first firing after now_utc within horizon_days, or None. find: market_hours.open_firings skips closed days."""
+    found = find(entry, now_utc, now_utc + timedelta(days=horizon_days))
     return found[0] if found else None

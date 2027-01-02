@@ -192,7 +192,7 @@ schedule_runs = Table(
     Column("name_id", Integer, ForeignKey("names.name_id"), nullable=False),
     Column("scheduled_for_utc", DateTime, nullable=False),
     Column("local_label", String(32)),                        # e.g. "15:45 EST", as the user set it
-    Column("status", String(16), nullable=False),             # queued | skipped_busy | missed | done | failed
+    Column("status", String(16), nullable=False),             # queued | skipped_busy | skipped_closed | missed | done | failed
     Column("job_id", Integer),
     Column("reason", String(255)),
     Column("created_ts", DateTime),

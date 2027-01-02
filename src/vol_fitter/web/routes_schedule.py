@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from vol_fitter.db.repository import VolFitterRepository
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.scheduling.clock import days_to_mask, firings_between, mask_to_days, next_firing
+from vol_fitter.scheduling.market_hours import open_firings
 from vol_fitter.scheduling.models import ScheduleEntry, ScheduleRun
 from vol_fitter.scheduling.scheduler import is_paused, last_tick, set_paused, utcnow
 from vol_fitter.web.deps import get_repo
@@ -39,7 +40,7 @@ def get_schedule(repo: VolFitterRepository = Depends(get_repo)) -> ScheduleOut:
     rows = []
     for e in repo.list_schedules():
         rec = names[e.name]
-        nxt = next_firing(e, now) if _fires(e) else None
+        nxt = next_firing(e, now, find=open_firings) if _fires(e) else None
         rows.append(ScheduleRowOut(
             name=e.name, display_name=rec.display_name, group_name=rec.group_name, active=e.active,
             timezone=e.timezone, enabled=e.enabled, days=mask_to_days(e.days),
@@ -70,9 +71,9 @@ def save_schedule(body: ScheduleSaveIn, repo: VolFitterRepository = Depends(get_
 @router.get("/scheduler/status", response_model=SchedulerStatusOut)
 def scheduler_status(request: Request, repo: VolFitterRepository = Depends(get_repo)) -> SchedulerStatusOut:
     now = utcnow()
-    entries = [*repo.list_rate_schedules(), *repo.list_schedules()]      # curves first, as they fire
-    upcoming = sorted(
-        (f for e in entries if _fires(e) for f in firings_between(e, now, now + timedelta(days=4))),
+    entries = [(e, firings_between) for e in repo.list_rate_schedules()] + [(e, open_firings) for e in repo.list_schedules()]
+    upcoming = sorted(                                                   # curves first, as they fire
+        (f for e, find in entries if _fires(e) for f in find(e, now, now + timedelta(days=4))),
         key=lambda f: f.fire_utc,
     )[:_UPCOMING]
     return SchedulerStatusOut(
