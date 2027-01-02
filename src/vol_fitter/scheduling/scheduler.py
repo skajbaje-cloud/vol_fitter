@@ -3,24 +3,28 @@
 Every tick it claims each due firing by inserting a schedule_runs row (unique on
 name + instant, so a firing can never be queued twice, even across restarts),
 then submits a snapshot job. Firings the server slept through by more than the
-grace window are recorded as missed rather than run late. Rate curves go first
+grace window are recorded as missed rather than run late. Firings while the exchange
+is closed are recorded as skipped_closed and queue nothing (market_hours.py). Rate curves go first
 (rate_firing.py), so names due at the same time find a fresh curve.
 """
 from __future__ import annotations
 
 import threading
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from vol_fitter import config
 from vol_fitter.logging_setup import get_logger
 from vol_fitter.scheduling.clock import firings_between
+from vol_fitter.scheduling.market_hours import closed_reason
 from vol_fitter.scheduling.rate_firing import RateFirer
 
 logger = get_logger(__name__)
 
 PAUSED_KEY = "scheduler_paused"
 LAST_TICK_KEY = "scheduler_last_tick_utc"
+SKIPPED_CLOSED = "skipped_closed"
 _TS_FMT = "%Y-%m-%dT%H:%M:%S"
 
 
@@ -88,6 +92,9 @@ class Scheduler:
             if not (entry.enabled and entry.active):
                 continue
             for f in firings_between(entry, since, now - self.grace):
+                if why := closed_reason(entry.timezone, f.fire_utc):
+                    repo.insert_run(f.name_id, f.fire_utc, f.local_label, SKIPPED_CLOSED, reason=why)
+                    continue
                 run_id = repo.insert_run(f.name_id, f.fire_utc, f.local_label, "missed",
                                          reason="server was not running at the scheduled time")
                 n += run_id is not None
@@ -101,13 +108,20 @@ class Scheduler:
         now = self.now()
         self.rates.reconcile(repo, now)
         self._reconcile(repo)
-        queued = 0
+        queued, closed = 0, Counter()
         if not is_paused(repo):
             queued += self.rates.fire_due(repo, now)
             for entry in repo.list_schedules():
                 if entry.enabled and entry.active:
                     for f in firings_between(entry, now - self.grace, now):
-                        queued += self._fire(repo, f)
+                        if why := closed_reason(entry.timezone, f.fire_utc):
+                            run_id = repo.insert_run(f.name_id, f.fire_utc, f.local_label, SKIPPED_CLOSED, reason=why)
+                            closed[entry.timezone, f.local_label, why] += run_id is not None
+                        else:
+                            queued += self._fire(repo, f)
+        for (zone, label, why), n in closed.items():
+            if n:                                      # 0: an earlier tick already recorded them
+                logger.info("%d scheduled snaps skipped at %s (%s): %s", n, label, zone, why)
         repo.set_setting(LAST_TICK_KEY, now.strftime(_TS_FMT))
         return queued
 

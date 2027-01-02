@@ -118,3 +118,22 @@ def test_downtime_records_missed_and_catch_up_within_grace_fires(repo, sched_nam
     assert by_time[utc(14, 50, day=5)] == "missed"
     assert by_time[utc(15, 50, day=5)] == "queued"
     assert q.names() == ["SCH.A"]
+
+
+def test_closed_exchange_is_recorded_once_and_queues_nothing(repo, sched_names, caplog):
+    q = FakeQueue()                                               # 2031-01-20 is Martin Luther King Day
+    s = Scheduler(lambda: repo, q, now_fn=lambda: datetime(2031, 1, 20, 14, 51))
+    with caplog.at_level("INFO", logger="vol_fitter.scheduling.scheduler"):
+        s.tick()
+        s.tick()
+    assert q.names() == []
+    run = next(r for r in _runs(repo, "SCH.A") if r.scheduled_for_utc == datetime(2031, 1, 20, 14, 50))
+    assert (run.status, run.reason, run.job_id) == ("skipped_closed", "exchange closed all day", None)
+    assert sum("skipped at 09:50 EST" in m for m in caplog.messages) == 1
+
+
+def test_downtime_on_a_closed_day_is_not_missed(repo, sched_names):
+    repo.set_setting(LAST_TICK_KEY, "2031-02-17T08:00:00")        # Presidents' Day
+    Scheduler(lambda: repo, FakeQueue(), now_fn=lambda: datetime(2031, 2, 17, 20, 0)).record_missed()
+    day = [r.status for r in _runs(repo, "SCH.A") if r.scheduled_for_utc.date() == datetime(2031, 2, 17).date()]
+    assert day == ["skipped_closed"] * 3

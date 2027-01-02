@@ -63,7 +63,8 @@ React + Plotly frontend in `frontend/`, served by FastAPI. Main tabs:
   bid–ask spline curvature study, and fitted parameters vs T.
 - **Underlyings**: one row per name to register, snapshot, schedule, fit and
   delete. Delete is soft: the data is kept, and adding the RIC again brings
-  it back.
+  it back. Scheduled snaps are skipped while the exchange is closed (holidays,
+  half-days, lunch breaks); **Snap** still works at any time.
 - **Rates**: the SOFR zero curve snapped from LSEG, and the discounting spread
   you mark over it from index box spreads.
 - **Dividends** (US names only; other markets are greyed out until their
