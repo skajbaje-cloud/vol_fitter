@@ -6,7 +6,7 @@ from that close. What's missing is listed in holds: the console shows it and the
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -17,7 +17,7 @@ from vol_fitter.db.models import NameRecord
 from vol_fitter.db.repository import VolFitterRepository
 from vol_fitter.etf.book import dates_needed
 from vol_fitter.etf.dates import check_calls, missing_sales
-from vol_fitter.etf.grid import MonthlyFit
+from vol_fitter.etf.grid import ONE_MONTH, MonthlyFit
 from vol_fitter.etf.parent import parent_months, preceding_session, usable_months
 from vol_fitter.etf.strategy import StrategyError, load_strategy, script_path
 from vol_fitter.logging_setup import get_logger
@@ -88,12 +88,23 @@ def _carry(repo, x: CoupledInputs, _) -> None:
     x.fund_carry = marked_carry(repo, x.rec, x.close_date, x.fund_close)
 
 
+def _within_a_month(x: CoupledInputs) -> list[date]:
+    days = [m.expiry for m in x.months]
+    return [d for d, t in zip(days, year_fraction(x.close_date, days, x.parent.timezone)) if t < ONE_MONTH] if days else []
+
+
 def _dates(repo, x: CoupledInputs, _) -> None:
     """The dates to simulate, and the parent's monthlies as far as they are needed: the smiles as fitted, on the close."""
     if x.holds:
         return
     parent, carry, need = x.parent.name, x.parent_carry, x.strategy.surface_expiries
-    months, then = usable_months(x.months)
+    near = _within_a_month(x) if x.strategy.drop_first_month else []
+    if near:
+        x.notes.append(f"{', '.join(map(str, near))} is left out (drop_first_month): the coupling starts at the monthly after it")
+        need -= len(near)
+        if need < 1:
+            raise StrategyError("surface_expiries leaves no expiry once the first month is dropped: raise it")
+    months, then = usable_months([m for m in x.months if m.expiry not in near])
     if len(months) < need:
         raise CouplingError(f"needs {need} monthlies in a row from {parent}'s fit and has {len(months)}: {then}")
     x.surface = [m.expiry for m in months[:need]]

@@ -1,7 +1,7 @@
 """NDX paths on the fund's grid: the monthly chain (coupling run A) split into pieces at the grid dates.
 
 Month k = (T_{k-1}, T_k] has state h_k (h_1 = 0, h_{k+1} = lam h_k + Z_k) and law Z_k = mu_k + sigma_k eps with
-eps ~ standardised NIG(s0, kappa0): sigma_1 is the NIG scale fitted to the first monthly, sigma_k(h) for k >= 2 the
+eps ~ standardised NIG(s0, kappa0): sigma_1 is that shape's scale fitted to the first monthly, sigma_k(h) for k >= 2 the
 fitted step law, mu_k the martingale drift. NIG is infinitely divisible, so a piece covering a fraction w of the
 month's business time is
     Z = w mu_k + sqrt(w) sigma_k eps_w,   eps_w ~ standardised NIG(s0 / sqrt(w), kappa0 / w),

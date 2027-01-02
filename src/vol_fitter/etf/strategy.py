@@ -38,6 +38,8 @@ class Strategy:
     book_date: date | None = None    # calls has every sale up to here; a later one that's missing holds the run
     fee: float = 0.0                 # expense ratio per calendar year
     surface_expiries: int = 6        # the fund's surface is read at the parent's first N monthly expiries
+    drop_first_month: bool = False   # leave out a parent monthly less than a month away: no coupling to it, no surface
+                                     # there. It still counts in surface_expiries
     n_paths: int = 200_000           # outer paths of the parent
     script_doc: str = ""             # the script's docstring, shown with the surface (set on loading)
 
