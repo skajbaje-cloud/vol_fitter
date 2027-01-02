@@ -31,6 +31,7 @@ enough parent monthlies in a row.
 | `book_date` | The day the calls are complete up to. A sale after it that has already happened holds the run. |
 | `sell`, `every`, `weeks`, `strike` | The rule for later sales. `strike` is a fraction of the parent's price on the day. |
 | `fee` | Expense ratio per year. |
+| `drop_first_month` | `True` leaves out a parent monthly less than a month away (below). Off by default. |
 
 A fund that sells differently overrides `trade_dates` or `trade` in its own file.
 
@@ -42,6 +43,29 @@ converged and its average (RMS) miss, over quotes between 5 and 95 delta (`COUPL
 
 Settled with the user on 2026-12-31 from QQQ's six fits of 29-30 December: over every quote January misses by 3.8-5.3, from
 puts worth cents, though it is good near the money; between 5 and 95 delta the first six monthlies miss by 0.53-0.80.
+
+## The shape of a month's move
+
+Every month of the paths moves with one shape (the skew and kurtosis of a NIG law); only its size is fitted month by
+month. The shape is read from the parent's smile **one month from the close**, interpolated between the monthlies either
+side of it, or the first monthly's smile when none is nearer. Before, it was read from the first monthly however near: QQQ's
+two-week smile of 15 January gave almost no upside tail, and the paths missed QQQ's February to May smiles by 2.4-3.1 vol
+points (RMS, 2 to 98 delta).
+
+`drop_first_month = True` takes the first monthly out altogether when it is less than a month away: it isn't checked, the
+coupling starts at the monthly after it, the shape comes from that one, and the fund gets no surface there. Its place still
+counts in `surface_expiries`, so the last expiry stays the same. Calls the fund holds that expire before then are valued on
+the next monthly's smile.
+
+On the 30 December 2026 close (200,000 paths), QQQ's miss on the paths by month, in vol points:
+
+| QQQ's fit, New York time | | Jan | Feb | Mar | Apr | May |
+|---|---|---|---|---|---|---|
+| 12:25 | before | 1.4 | 3.1 | 3.1 | 2.5 | 2.4 |
+| | one month | 0.8 | 1.9 | 2.3 | 1.8 | 1.8 |
+| | one month, January dropped | - | 1.0 | 1.7 | 0.4 | 0.6 |
+| 15:18 | before, and one month | fails: January's put wing folds over | | | | |
+| | one month, January dropped | - | 0.5 | 1.2 | 1.1 | 1.4 |
 
 ## Database
 

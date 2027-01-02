@@ -4,7 +4,8 @@
    script's calls and rule, and each name's contributed dividends and repo. Anything missing stops the run.
 2. The parent's monthly smiles, as fitted, put on its close: forwards from its dividends and repo, time from that day.
 3. Coupling run A on those monthlies (cached), NIG sub-stepped paths through every date the fund needs, conditional
-   call tables.
+   call tables. Every month's move has one shape (NIG skew and kurtosis), read from the parent's smile one month from
+   the close: between the monthlies either side of it, or the first one's if that is further out.
 4. The strategy on every path -> NAV at the surface dates (the parent's first N monthlies) -> implied vols ->
    vol_fitter's smile fitted to them.
 5. Stored as the fund's fit (maturity_params, fit_method "coupled") on its own newest snapshot of the close's day, so
@@ -18,19 +19,20 @@ import hashlib
 import pickle
 import shutil
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from datetime import time as clock_time
 
 import numpy as np
 import pandas as pd
 
 from vol_fitter import config
-from vol_fitter.coupling import CouplingConfig, calibrate, marginal_from_smile
-from vol_fitter.coupling.models import CouplingError
+from vol_fitter.coupling import CouplingConfig, calibrate, marginal_from_smile, nig
+from vol_fitter.coupling.models import CouplingError, NigShape
 from vol_fitter.db.models import SnapshotRecord
 from vol_fitter.db.repository import VolFitterRepository
 from vol_fitter.etf.book import run_strategy
 from vol_fitter.etf.coupled_report import surface_json
+from vol_fitter.etf.grid import ONE_MONTH, interpolate_params
 from vol_fitter.etf.nav import Fund
 from vol_fitter.etf.parent import preceding_session
 from vol_fitter.etf.paths import ForwardSim, MonthLaws, schedule, simulate
@@ -56,14 +58,21 @@ def run_dir(x: CoupledInputs, preview: bool):
     return out_root() / safe_name(x.rec.name) / f"{x.close_date:%Y%m%d}_{x.parent_ts:%Y%m%d_%H%M%S}{'_preview' if preview else ''}"
 
 
-def _chain(x: CoupledInputs, monthly, cfg: CouplingConfig):
+def month_shape(x: CoupledInputs, cfg: CouplingConfig) -> NigShape:
+    """The shape of every month's move, from the parent's smile one month out (a nearer expiry's is another horizon's)."""
+    T = min(ONE_MONTH, x.fits[-1].T)
+    params, w = interpolate_params(x.fits, T)
+    return nig.fit_nig(marginal_from_smile(params, T, 1.0, w, x.close_date + timedelta(days=30), cfg), cfg)[0]
+
+
+def _chain(x: CoupledInputs, monthly, shape: NigShape, cfg: CouplingConfig):
     """Calibrated once per set of monthlies, so funds with the same parent share it: the key hashes all that goes in."""
-    key = hashlib.sha1(repr([(f.expiry, f.T, f.forward, f.params, f.w) for f in x.fits]).encode()).hexdigest()[:10]
+    key = hashlib.sha1(repr([shape, *((f.expiry, f.T, f.forward, f.params, f.w) for f in x.fits)]).encode()).hexdigest()[:10]
     cache = out_root() / "_chains" / f"{safe_name(x.parent.name)}_{x.close_date:%Y%m%d}_{len(monthly)}m_{cfg.n_paths}_{key}.pkl"
     if cache.is_file():
         return pickle.loads(cache.read_bytes())
     t0 = time.time()
-    res = calibrate(monthly, cfg)
+    res = calibrate(monthly, cfg, shape)
     logger.info("coupling chain for %s, %d monthlies: %.0fs", x.parent.name, len(monthly), time.time() - t0)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(pickle.dumps(res))
@@ -78,8 +87,9 @@ def model_surface(x: CoupledInputs):
     node_s = [int(n) for n in sessions_between(code, x.close_date, x.nodes)]
     pieces = schedule(month_s, node_s)
     monthly = [marginal_from_smile(f.params, f.T, f.forward, f.w, f.expiry, cfg) for f in x.fits]
-    chain = _chain(x, monthly, cfg)
-    laws = MonthLaws(chain.steps, chain.shape, chain.shape_loc[1], chain.lam)
+    shape = month_shape(x, cfg)
+    chain = _chain(x, monthly, shape, cfg)
+    laws = MonthLaws(chain.steps, shape, nig.fit_width(monthly[0], shape, cfg), chain.lam)
     paths = simulate(pieces, laws, len(x.nodes), cfg.n_paths, seed=cfg.seed + 1)
     t0 = time.time()
     run = run_strategy(x.strategy, Fund(x.nodes, paths, x.parent_carry, ForwardSim(pieces, laws)), x.parent_carry, x.trades,

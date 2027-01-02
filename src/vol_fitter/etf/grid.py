@@ -18,6 +18,8 @@ import numpy as np
 
 from vol_fitter.coupling.models import CouplingError
 
+ONE_MONTH = 1 / 12                   # business years: a coupled run reads the shape of every month's move from this smile
+
 
 @dataclass(frozen=True)
 class MonthlyFit:

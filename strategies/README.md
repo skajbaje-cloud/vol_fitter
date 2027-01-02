@@ -29,6 +29,7 @@ from vol_fitter.etf.strategy import Call, Strategy, fridays
 class GPIQ(Strategy):
     fee = 0.0029                 # expense ratio, per year
     surface_expiries = 6         # the surface is read at the parent's first six monthlies
+    drop_first_month = False     # True: leave out a parent monthly less than a month away (no coupling, no surface there)
     price = None                 # the fund's price per share today; forwards scale to it (None: index units)
     n_paths = 200_000
 

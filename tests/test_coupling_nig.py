@@ -70,3 +70,11 @@ def test_w1_fit_recovers_shape():
     assert fit.s == pytest.approx(-1.2, abs=0.15)
     assert fit.kappa == pytest.approx(5.0, rel=0.25)
     assert w1 < 2e-4
+
+
+def test_width_for_a_given_shape():
+    sh = nig.shape_from_moments(-1.2, 5.0)
+    marg = marginal_from_samples(0.01 + 0.05 * nig.sample(sh, np.random.default_rng(4), 1_000_000), 0.08)
+    assert nig.fit_width(marg, sh) == pytest.approx(0.05, rel=0.01)
+    fit, _, sd, _ = nig.fit_nig(marg)
+    assert nig.fit_width(marg, fit) == pytest.approx(sd, rel=1e-3)                         # fit_nig's own, when the shape is its

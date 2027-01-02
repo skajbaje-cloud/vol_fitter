@@ -6,6 +6,7 @@ clock, as snapshots' are.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, datetime
 
 import numpy as np
@@ -16,12 +17,14 @@ from fastapi.testclient import TestClient
 from vol_fitter import config
 from vol_fitter.carry.marked import marked_carry
 from vol_fitter.carry.models import CarryMark, MarkedDiv
+from vol_fitter.coupling import CouplingConfig, marginal_from_smile, nig
 from vol_fitter.coupling.models import CouplingError
 from vol_fitter.db.models import NameRecord, SnapshotRecord
+from vol_fitter.etf.grid import ONE_MONTH
 from vol_fitter.orchestration import closes_run, coupled_inputs as inputs_module
 from vol_fitter.orchestration.closes_run import last_closed_session, run_closes
 from vol_fitter.orchestration.coupled_inputs import coupled_inputs
-from vol_fitter.orchestration.coupled_run import run_coupled, run_coupled_job
+from vol_fitter.orchestration.coupled_run import _chain, month_shape, run_coupled, run_coupled_job
 from vol_fitter.orchestration.fit_run import run_fit_job
 from vol_fitter.pricing.business_time import year_fraction
 from vol_fitter.rates import CurveDef, CurvePoint, CurveSnap, SpreadMark
@@ -171,6 +174,44 @@ def test_a_parent_smile_is_judged_between_5_and_95_delta(repo, fund, script):
         assert x.holds == ["needs 6 monthlies in a row from CPQ.O's fit and has 1: 2027-02-19 misses its quotes by 1.21 vol points"]
     finally:
         _save_parent_quotes(repo, parent, PARENT_TS, MONTHLIES[1], 0.0075)
+
+
+def test_every_month_has_the_shape_of_the_smile_one_month_out(repo, fund, script):
+    x, cfg = coupled_inputs(repo, repo.get_name("CPG.O")), CouplingConfig(n_paths=2_000)
+    shape_at_a_month = lambda p: nig.fit_nig(marginal_from_smile(p, ONE_MONTH, 1.0, 0.7), cfg)[0]
+    jan, feb = (replace(f, params=p) for f, p in zip(x.fits, ((0.18, 0.05, 0.00, 0.03), (0.18, 0.04, 0.04, 0.01))))
+    b = (ONE_MONTH - jan.T) / (feb.T - jan.T)
+    assert 0 < b < 1
+    x.fits[:2] = jan, feb
+    between = month_shape(x, cfg)
+    want = shape_at_a_month((0.18, *((1 - b) * p + b * q for p, q in zip(jan.params[1:], feb.params[1:]))))
+    assert (between.s, between.kappa) == pytest.approx((want.s, want.kappa), rel=1e-3)
+    x.fits = x.fits[1:]                                                                     # none before it: the first one's
+    alone, want = month_shape(x, cfg), shape_at_a_month(feb.params)
+    assert (alone.s, alone.kappa) == pytest.approx((want.s, want.kappa), rel=1e-3)
+    assert abs(alone.b / alone.a) < abs(between.b / between.a) - 0.05
+
+    monthly = [marginal_from_smile(f.params, f.T, f.forward, f.w, f.expiry, cfg) for f in x.fits[:2]]
+    assert [_chain(x, monthly, s, cfg).shape for s in (between, alone, between)] == [between, alone, between]     # cached apart
+
+
+def test_the_first_month_can_be_dropped(repo, fund, script):
+    _, parent = fund
+    drop, january = SCRIPT + "    drop_first_month = True\n", _parent_rows(parent, PARENT_TS, 0.18).iloc[[0]]
+    try:
+        repo.upsert_maturity_params(january.assign(smile_quality_flag="unsolved", kappa_put=-0.05))
+        assert coupled_inputs(repo, repo.get_name("CPG.O")).holds == ["needs 6 monthlies in a row from CPQ.O's fit and has 0: 2027-01-15 didn't converge"]
+        script(source=drop, every="month")
+        x = coupled_inputs(repo, repo.get_name("CPG.O"))
+        assert x.holds == [] and x.notes[0].startswith("2027-01-15 is left out")
+        assert x.surface == MONTHLIES[1:6] == [f.expiry for f in x.fits]
+        assert date(2027, 1, 8) in x.nodes                                                  # a call still expires before the first one
+        got = run_coupled(repo, "CPG.O", write=False).expiries
+        assert [e.expiry_date for e in got] == MONTHLIES[1:6] and all(0.12 < e.params[0] < 0.195 for e in got)
+    finally:
+        repo.upsert_maturity_params(january)
+    script(source=drop + "    surface_expiries = 1\n")
+    assert "leaves no expiry once the first month is dropped" in coupled_inputs(repo, repo.get_name("CPG.O")).holds[0]
 
 
 def test_a_run_lands_on_the_funds_own_snapshot(repo, fund, script):

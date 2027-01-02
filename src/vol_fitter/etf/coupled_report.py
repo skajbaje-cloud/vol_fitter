@@ -7,6 +7,7 @@ import numpy as np
 
 from vol_fitter.coupling.marginals import model_smile_error
 from vol_fitter.etf import book
+from vol_fitter.etf.grid import ONE_MONTH
 from vol_fitter.etf.surface import fit_smile, implied_vols
 
 Z_GRID = np.linspace(-2.5, 2.5, 51)
@@ -14,6 +15,7 @@ Z_GRID = np.linspace(-2.5, 2.5, 51)
 
 def _notes(x, run) -> list[str]:
     parent, fund = x.parent.name, x.rec.name
+    either_side = [f.expiry for f in x.fits if f.T <= ONE_MONTH][-1:] + [f.expiry for f in x.fits if f.T > ONE_MONTH][:1]
     return [
         f"Starts from the {x.close_date} close of both: {parent} {x.parent_close:.2f}, {fund} {x.fund_close:.2f}. {parent}'s "
         "smiles are used as fitted; only its spot, forwards and time to expiry are the close's.",
@@ -22,6 +24,8 @@ def _notes(x, run) -> list[str]:
         f"{fund} pays its {len(run.payouts)} contributed dividends going ex by the last expiry.",
         "Parent paths: coupling run A on its fitted monthlies, each month split into NIG pieces at the fund's dates "
         "(ATM variance linear in business time between monthlies).",
+        f"Every month's move has one shape (skew and kurtosis), {parent}'s one month from the start, read from its "
+        f"{' and '.join(map(str, either_side))} smile{'s' * (len(either_side) > 1)}.",
         "Options European and cash-settled, valued at the model's conditional prices; premiums reinvested in the parent.",
     ]
 

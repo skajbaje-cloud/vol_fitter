@@ -150,3 +150,12 @@ def fit_nig(marg: MarketMarginal, cfg: CouplingConfig = CouplingConfig(), n_u: i
     logger.info("NIG shape from %s: s = %.4f, kappa = %.4f, mean = %.5f, sd = %.5f, W1 = %.2e",
                 marg.expiry, s, kappa, mean, sd, best.fun)
     return shape, float(mean), float(sd), float(best.fun)
+
+
+def fit_width(marg: MarketMarginal, shape: NigShape, cfg: CouplingConfig = CouplingConfig(), n_u: int = 2000) -> float:
+    """sd of Y ~ mean + sd * eps for a shape read elsewhere: fit_nig's fit with (s, kappa) held."""
+    u = trimmed_u(n_u, cfg.u_lo)
+    target, eps = marg.quantile(u), quantile(shape, u)
+    res = minimize(lambda x: float(np.mean(np.abs(x[0] + np.exp(x[1]) * eps - target))), [float(np.median(target)), np.log(np.std(target))],
+                   method="Nelder-Mead", options={"xatol": 1e-6, "fatol": 1e-10, "maxiter": 4000})
+    return float(np.exp(res.x[1]))
